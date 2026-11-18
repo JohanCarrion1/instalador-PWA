@@ -59,12 +59,11 @@ class ApkBuilderTest {
         val label = "MiMo Studio ñ"
         val out = build("pwa.com.xiaomimimo.aistudio", label, "demo.apk")
 
-        // Firma v1 + v2 válida
+        // Firma v2 válida (Android 8+)
         val result = ApkVerifier.Builder(out).setMinCheckedPlatformVersion(26).build().verify()
         println("errores: ${result.errors}")
         assertTrue("La firma no verifica: ${result.errors}", result.isVerified)
         assertTrue("Falta firma v2", result.isVerifiedUsingV2Scheme)
-        assertTrue("Falta firma v1", result.isVerifiedUsingV1Scheme)
 
         ZipFile(out).use { zip ->
             val manifest = zip.getInputStream(zip.getEntry("AndroidManifest.xml")).use { it.readBytes() }

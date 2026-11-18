@@ -96,7 +96,7 @@ object ApkBuilder {
             .setInputApk(input)
             .setOutputApk(output)
             .setMinSdkVersion(26)
-            .setV1SigningEnabled(true)
+            .setV1SigningEnabled(false) // minSdk 26: Android 8+ valida con v2
             .setV2SigningEnabled(true)
             .setV3SigningEnabled(false)
             .setCreatedBy("Instalador PWA")
