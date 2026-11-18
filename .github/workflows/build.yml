@@ -23,6 +23,20 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Probar el generador de APK (:apkkit)
+        run: gradle :apkkit:test --no-daemon --stacktrace
+
+      - name: Verificar un APK generado con las herramientas del SDK
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "build-tools: $BT"
+          for f in apkkit/build/test-out/*.apk; do
+            echo "=== $f"
+            "$BT/aapt2" dump badging "$f" | grep -E "^package:|^application-label:|^launchable-activity" || exit 1
+            "$BT/zipalign" -c 4 "$f" && echo "alineacion OK" || exit 1
+            "$BT/apksigner" verify --verbose --min-sdk-version 26 "$f" | head -6 || exit 1
+          done
+
       - name: Compilar APK (debug)
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
