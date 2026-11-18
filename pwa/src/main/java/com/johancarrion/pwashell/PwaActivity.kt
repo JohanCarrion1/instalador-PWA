@@ -1,310 +1,147 @@
 package com.johancarrion.pwashell
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Message
-import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.webkit.CookieManager
-import android.webkit.ValueCallback
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import android.widget.TextView
-import androidx.webkit.UserAgentMetadata
-import androidx.webkit.WebSettingsCompat
+import androidx.webkit.ScriptHandler
+import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.johancarrion.core.SeedProtocol
+import com.johancarrion.core.WebHost
+import org.json.JSONObject
 
 /**
- * App independiente: abre una sola PWA a pantalla completa con un navegador interno.
- * Toda la navegación (incluido el inicio de sesión y las ventanas emergentes) ocurre dentro de la app.
+ * App instalada: abre una sola PWA a pantalla completa, sin barra de direcciones.
+ * Nombre y URL salen de assets/pwa.json (lo escribe el navegador al generar el APK).
+ * En el primer arranque recibe la sesión iniciada en el navegador (cookies + localStorage).
  */
-class PwaActivity : Activity() {
-    private lateinit var root: FrameLayout
-    private lateinit var web: WebView
+class PwaActivity : Activity(), WebHost.Listener {
+    private lateinit var host: WebHost
     private lateinit var startUrl: String
     private var barColor = Color.BLACK
-    private var fileCallback: ValueCallback<Array<Uri>>? = null
-    private var customView: View? = null
-    private var customCallback: WebChromeClient.CustomViewCallback? = null
-
-    /** Ventanas emergentes abiertas (login OAuth, target=_blank...), la última es la de arriba. */
-    private val popups = ArrayList<FrameLayout>()
+    private var seedScript: ScriptHandler? = null
+    private var seeding = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        startUrl = getString(R.string.pwa_url)
-        barColor = getColor(R.color.pwa_theme) or 0xFF000000.toInt()
+        val cfg = JSONObject(assets.open("pwa.json").bufferedReader().use { it.readText() })
+        startUrl = cfg.getString("url")
+        barColor = runCatching { Color.parseColor(cfg.optString("theme", "#202124")) }.getOrDefault(Color.parseColor("#202124"))
+        barColor = barColor or 0xFF000000.toInt()
 
         window.statusBarColor = barColor
         window.navigationBarColor = barColor
-        applyBarIcons()
-
-        root = FrameLayout(this).apply { setBackgroundColor(barColor) }
-        web = WebView(this)
-        configure(web)
-        web.webViewClient = PwaClient(isPopup = false)
-        web.webChromeClient = MainChrome()
-        root.addView(web, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        setContentView(root)
-
-        if (savedInstanceState != null) web.restoreState(savedInstanceState) else web.loadUrl(startUrl)
-    }
-
-    /** Ajustes comunes para la vista principal y las ventanas emergentes. */
-    private fun configure(w: WebView) {
-        val s = w.settings
-        s.javaScriptEnabled = true
-        s.domStorageEnabled = true
-        s.databaseEnabled = true
-        s.mediaPlaybackRequiresUserGesture = false
-        s.allowFileAccess = false
-        s.allowContentAccess = false
-        s.setSupportMultipleWindows(true)
-        s.javaScriptCanOpenWindowsAutomatically = true
-        s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-
-        // Identidad de navegador: sin "wv" ni "Version/4.0", marcas de Chrome y sin X-Requested-With.
-        // Así servicios como Google o Xiaomi no tratan la app como un WebView incrustado.
-        val ua = s.userAgentString.replace("; wv", "").replace(" Version/4.0", "")
-        s.userAgentString = ua
-        val major = Regex("Chrome/(\\d+)").find(ua)?.groupValues?.get(1) ?: "126"
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
-            fun brand(name: String, v: String) = UserAgentMetadata.BrandVersion.Builder()
-                .setBrand(name).setMajorVersion(v).setFullVersion("$v.0.0.0").build()
-            val metadata = UserAgentMetadata.Builder()
-                .setBrandVersionList(
-                    listOf(brand("Chromium", major), brand("Google Chrome", major), brand("Not.A/Brand", "24"))
-                )
-                .setMobile(true)
-                .build()
-            WebSettingsCompat.setUserAgentMetadata(s, metadata)
-        }
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
-            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s, emptySet())
-        }
-
-        CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
-        w.setDownloadListener { downloadUrl, _, _, _, _ -> openExternal(Uri.parse(downloadUrl)) }
-    }
-
-    private inner class PwaClient(private val isPopup: Boolean) : WebViewClient() {
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            val u = request.url
-            return when (u.scheme) {
-                "http", "https" -> false // todo se queda dentro de la app, como en un navegador
-                "intent" -> {
-                    try {
-                        val i = Intent.parseUri(u.toString(), Intent.URI_INTENT_SCHEME).apply {
-                            addCategory(Intent.CATEGORY_BROWSABLE)
-                            component = null
-                            selector = null
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        startActivity(i)
-                    } catch (_: Exception) {
-                    }
-                    true
-                }
-                else -> {
-                    openExternal(u) // tel:, mailto:, market:, etc.
-                    true
-                }
-            }
-        }
-
-        override fun onPageFinished(view: WebView, url: String?) {
-            CookieManager.getInstance().flush()
-        }
-
-        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (!isPopup && request.isForMainFrame) {
-                val target = request.url.toString().replace("'", "%27")
-                val html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>" +
-                    "<body style='font-family:sans-serif;text-align:center;padding:48px 24px;background:#fff;color:#222'>" +
-                    "<h2>Sin conexi&oacute;n</h2><p>No se pudo cargar la p&aacute;gina.</p>" +
-                    "<button style='font-size:18px;padding:12px 28px' onclick=\"location.href='$target'\">Reintentar</button>" +
-                    "</body></html>"
-                view.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
-            }
-        }
-    }
-
-    private inner class MainChrome : WebChromeClient() {
-        override fun onCreateWindow(
-            view: WebView,
-            isDialog: Boolean,
-            isUserGesture: Boolean,
-            resultMsg: Message
-        ): Boolean {
-            val popup = WebView(this@PwaActivity)
-            configure(popup)
-            popup.webViewClient = PwaClient(isPopup = true)
-            popup.webChromeClient = object : WebChromeClient() {
-                override fun onCloseWindow(window: WebView) = closePopup(window)
-            }
-
-            val frame = FrameLayout(this@PwaActivity).apply { setBackgroundColor(Color.WHITE) }
-            frame.addView(popup, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            val close = TextView(this@PwaActivity).apply {
-                text = "✕"
-                textSize = 18f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                setBackgroundColor(0xCC000000.toInt())
-                setOnClickListener { closePopup(popup) }
-            }
-            frame.addView(close, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP or Gravity.END).apply {
-                topMargin = dp(8)
-                marginEnd = dp(8)
-            })
-            root.addView(frame, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            popups.add(frame)
-
-            val transport = resultMsg.obj as WebView.WebViewTransport
-            transport.webView = popup
-            resultMsg.sendToTarget()
-            return true
-        }
-
-        override fun onShowFileChooser(
-            view: WebView,
-            callback: ValueCallback<Array<Uri>>,
-            params: FileChooserParams
-        ): Boolean {
-            fileCallback?.onReceiveValue(null)
-            fileCallback = callback
-            return try {
-                @Suppress("DEPRECATION")
-                startActivityForResult(params.createIntent(), REQ_FILE)
-                true
-            } catch (e: ActivityNotFoundException) {
-                fileCallback = null
-                false
-            }
-        }
-
-        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
-            if (customView != null) {
-                callback.onCustomViewHidden()
-                return
-            }
-            customView = view
-            customCallback = callback
-            web.visibility = View.GONE
-            root.addView(view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-        }
-
-        override fun onHideCustomView() {
-            customView?.let { root.removeView(it) }
-            customView = null
-            customCallback?.onCustomViewHidden()
-            customCallback = null
-            web.visibility = View.VISIBLE
-            applyBarIcons()
-        }
-    }
-
-    private fun popupWebView(frame: FrameLayout): WebView = frame.getChildAt(0) as WebView
-
-    private fun closePopup(w: WebView) {
-        val frame = popups.firstOrNull { popupWebView(it) === w } ?: return
-        popups.remove(frame)
-        root.removeView(frame)
-        frame.removeAllViews()
-        w.stopLoading()
-        w.destroy()
-        CookieManager.getInstance().flush()
-    }
-
-    private fun applyBarIcons() {
-        val light = (0.299 * Color.red(barColor) + 0.587 * Color.green(barColor) + 0.114 * Color.blue(barColor)) / 255 > 0.6
-        var flags = 0
-        if (light) {
-            @Suppress("DEPRECATION")
-            flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
-                (if (Build.VERSION.SDK_INT >= 26) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0)
-        }
+        val flags = barIconFlags()
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = flags
+
+        val root = FrameLayout(this).apply { setBackgroundColor(barColor) }
+        host = WebHost(this, root, this)
+        host.normalSystemUiFlags = flags
+        setContentView(root)
+
+        val prefs = getSharedPreferences("pwa", MODE_PRIVATE)
+        if (!prefs.getBoolean("seeded", false)) {
+            SeedProtocol.take(this)?.let { applySeed(JSONObject(it)) }
+        }
+
+        if (savedInstanceState != null) host.web.restoreState(savedInstanceState) else host.load(startUrl)
     }
 
-    private fun openExternal(uri: Uri) {
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: ActivityNotFoundException) {
+    /** Pone en esta app la sesión que el usuario ya había iniciado en el navegador. */
+    private fun applySeed(seed: JSONObject) {
+        seeding = true
+        val cm = CookieManager.getInstance()
+        val hosts = seed.optJSONArray("cookies")
+        if (hosts != null) {
+            for (i in 0 until hosts.length()) {
+                val h = hosts.getJSONObject(i)
+                val url = "https://" + h.getString("host")
+                for (pair in h.getString("cookie").split("; ")) {
+                    if (pair.isBlank()) continue
+                    cm.setCookie(url, "$pair; Path=/; Max-Age=31536000; Secure; SameSite=None")
+                }
+            }
+            cm.flush()
+        }
+
+        // localStorage / sessionStorage: se escriben al inicio del documento, antes de que corra la página
+        val origin = seed.optString("origin")
+        val local = seed.optJSONObject("local")
+        val session = seed.optJSONObject("session")
+        if (origin.isNotEmpty() && (local != null || session != null) &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        ) {
+            val js = "(function(){try{if(location.origin!==${JSONObject.quote(origin)})return;" +
+                "if(localStorage.getItem('__pwa_seed'))return;" +
+                "var l=${local ?: "{}"};for(var k in l)localStorage.setItem(k,l[k]);" +
+                "var s=${session ?: "{}"};for(var k in s)sessionStorage.setItem(k,s[k]);" +
+                "localStorage.setItem('__pwa_seed','1');}catch(e){}})();"
+            seedScript = WebViewCompat.addDocumentStartJavaScript(host.web, js, setOf(origin))
         }
     }
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    override fun onPageFinished(url: String) {
+        if (!seeding) return
+        seeding = false
+        seedScript?.remove()
+        seedScript = null
+        getSharedPreferences("pwa", MODE_PRIVATE).edit().putBoolean("seeded", true).apply()
+        SeedProtocol.done(this) // el navegador borra la sesión que tenía guardada
+    }
+
+    private fun barIconFlags(): Int {
+        val light = (0.299 * Color.red(barColor) + 0.587 * Color.green(barColor) + 0.114 * Color.blue(barColor)) / 255 > 0.6
+        if (!light) return 0
+        @Suppress("DEPRECATION")
+        return View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+            (if (Build.VERSION.SDK_INT >= 26) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0)
+    }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        web.saveState(outState)
+        host.web.saveState(outState)
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode == REQ_FILE) {
-            fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
-            fileCallback = null
-        } else {
+        if (!host.onActivityResult(requestCode, resultCode, data)) {
             @Suppress("DEPRECATION")
             super.onActivityResult(requestCode, resultCode, data)
         }
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (!host.onRequestPermissionsResult(requestCode)) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        }
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        val top = popups.lastOrNull()
-        when {
-            customView != null -> web.webChromeClient?.onHideCustomView()
-            top != null -> {
-                val p = popupWebView(top)
-                if (p.canGoBack()) p.goBack() else closePopup(p)
-            }
-            web.canGoBack() -> web.goBack()
-            else -> {
-                @Suppress("DEPRECATION")
-                super.onBackPressed()
-            }
+        if (!host.goBack()) {
+            @Suppress("DEPRECATION")
+            super.onBackPressed()
         }
     }
 
     override fun onPause() {
-        CookieManager.getInstance().flush()
-        web.onPause()
+        host.onPause()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        web.onResume()
+        host.onResume()
     }
 
     override fun onDestroy() {
-        popups.toList().forEach { closePopup(popupWebView(it)) }
-        root.removeAllViews()
-        web.destroy()
+        host.destroy()
         super.onDestroy()
-    }
-
-    companion object {
-        private const val REQ_FILE = 1001
     }
 }

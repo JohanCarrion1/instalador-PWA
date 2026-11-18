@@ -49,6 +49,5 @@ android {
 }
 
 dependencies {
-    // Para presentarse como Chrome (cabeceras de cliente) y no enviar X-Requested-With
-    implementation("androidx.webkit:webkit:1.11.0")
+    implementation(project(":core"))
 }

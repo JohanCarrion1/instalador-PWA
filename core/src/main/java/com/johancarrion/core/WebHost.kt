@@ -1,0 +1,389 @@
+package com.johancarrion.core
+
+import android.Manifest
+import android.app.Activity
+import android.app.DownloadManager
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import android.os.Environment
+import android.os.Message
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.PermissionRequest
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
+
+/**
+ * Navegador interno: un WebView con identidad de Chrome, ventanas emergentes dentro de la app
+ * (inicio de sesión con Google/Xiaomi/etc.), cookies persistentes, descargas, cámara/micrófono,
+ * selector de archivos y video a pantalla completa. Lo usan el navegador y las apps instaladas.
+ */
+class WebHost(
+    private val activity: Activity,
+    private val container: FrameLayout,
+    private val listener: Listener
+) {
+    interface Listener {
+        fun onUrl(url: String) {}
+        fun onTitle(title: String?) {}
+        fun onProgress(percent: Int) {}
+        /** La página principal terminó de cargar. */
+        fun onPageFinished(url: String) {}
+        /** Cada host que la página principal (o un popup) carga; sirve para exportar la sesión. */
+        fun onResourceHost(host: String) {}
+    }
+
+    val web: WebView = WebView(activity)
+
+    /** Banderas de las barras del sistema a restaurar al salir de pantalla completa. */
+    var normalSystemUiFlags: Int = 0
+
+    private val popups = ArrayList<FrameLayout>()
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var customView: View? = null
+    private var customCallback: WebChromeClient.CustomViewCallback? = null
+    private var pendingPermission: PermissionRequest? = null
+
+    init {
+        configure(web)
+        web.webViewClient = Client(popup = false)
+        web.webChromeClient = MainChrome()
+        container.addView(web, MATCH, MATCH)
+    }
+
+    // ---------- API pública ----------
+
+    fun load(url: String) = web.loadUrl(url)
+    fun reload() = web.reload()
+
+    /** true si consumió el "atrás" (pantalla completa, popup o historial). */
+    fun goBack(): Boolean {
+        if (customView != null) {
+            exitFullscreen()
+            return true
+        }
+        popups.lastOrNull()?.let {
+            val p = popupOf(it)
+            if (p.canGoBack()) p.goBack() else closePopup(p)
+            return true
+        }
+        if (web.canGoBack()) {
+            web.goBack()
+            return true
+        }
+        return false
+    }
+
+    fun onPause() {
+        CookieManager.getInstance().flush()
+        web.onPause()
+    }
+
+    fun onResume() = web.onResume()
+
+    fun destroy() {
+        popups.toList().forEach { closePopup(popupOf(it)) }
+        container.removeView(web)
+        web.destroy()
+    }
+
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode != REQ_FILE) return false
+        fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
+        fileCallback = null
+        return true
+    }
+
+    fun onRequestPermissionsResult(requestCode: Int): Boolean {
+        if (requestCode != REQ_PERMISSION) return false
+        val req = pendingPermission ?: return true
+        pendingPermission = null
+        val ok = allowedResources(req).filter { hasPermission(it) }
+        if (ok.isEmpty()) req.deny() else req.grant(ok.toTypedArray())
+        return true
+    }
+
+    // ---------- configuración del WebView ----------
+
+    private fun configure(w: WebView) {
+        val s = w.settings
+        s.javaScriptEnabled = true
+        s.domStorageEnabled = true
+        s.databaseEnabled = true
+        s.mediaPlaybackRequiresUserGesture = false
+        s.allowFileAccess = false
+        s.allowContentAccess = false
+        s.setSupportMultipleWindows(true)
+        s.javaScriptCanOpenWindowsAutomatically = true
+        s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        s.setSupportZoom(true)
+        s.builtInZoomControls = true
+        s.displayZoomControls = false
+
+        // Identidad de navegador: sin "wv" ni "Version/4.0", marcas de Chrome y sin X-Requested-With,
+        // para que Google, Xiaomi, etc. no traten la app como un WebView incrustado.
+        val ua = s.userAgentString.replace("; wv", "").replace(" Version/4.0", "")
+        s.userAgentString = ua
+        val major = Regex("Chrome/(\\d+)").find(ua)?.groupValues?.get(1) ?: "126"
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+            fun brand(name: String, v: String) = UserAgentMetadata.BrandVersion.Builder()
+                .setBrand(name).setMajorVersion(v).setFullVersion("$v.0.0.0").build()
+            val metadata = UserAgentMetadata.Builder()
+                .setBrandVersionList(listOf(brand("Chromium", major), brand("Google Chrome", major), brand("Not.A/Brand", "24")))
+                .setMobile(true)
+                .build()
+            WebSettingsCompat.setUserAgentMetadata(s, metadata)
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s, emptySet())
+        }
+
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
+        w.setDownloadListener { url, userAgent, contentDisposition, mime, _ -> download(url, userAgent, contentDisposition, mime) }
+    }
+
+    // ---------- navegación ----------
+
+    private inner class Client(private val popup: Boolean) : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val u = request.url
+            return when (u.scheme) {
+                "http", "https" -> false // todo se queda dentro de la app, como en un navegador
+                "intent" -> {
+                    try {
+                        val i = Intent.parseUri(u.toString(), Intent.URI_INTENT_SCHEME).apply {
+                            addCategory(Intent.CATEGORY_BROWSABLE)
+                            component = null
+                            selector = null
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        activity.startActivity(i)
+                    } catch (_: Exception) {
+                    }
+                    true
+                }
+                else -> {
+                    openExternal(u) // tel:, mailto:, market:, etc.
+                    true
+                }
+            }
+        }
+
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            if (!popup && url != null) listener.onUrl(url)
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            CookieManager.getInstance().flush()
+            if (!popup) {
+                if (url != null) {
+                    listener.onUrl(url)
+                    listener.onPageFinished(url)
+                }
+                listener.onTitle(view.title)
+            }
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            if (!popup && url != null) listener.onUrl(url) // cambios de ruta en SPAs (#/ruta)
+        }
+
+        override fun onLoadResource(view: WebView, url: String?) {
+            Uri.parse(url ?: return).host?.let(listener::onResourceHost)
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!popup && request.isForMainFrame) {
+                val target = request.url.toString().replace("'", "%27")
+                val html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>" +
+                    "<body style='font-family:sans-serif;text-align:center;padding:48px 24px;background:#fff;color:#222'>" +
+                    "<h2>Sin conexi&oacute;n</h2><p>No se pudo cargar la p&aacute;gina.</p>" +
+                    "<button style='font-size:18px;padding:12px 28px' onclick=\"location.href='$target'\">Reintentar</button>" +
+                    "</body></html>"
+                view.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+            }
+        }
+    }
+
+    private inner class MainChrome : WebChromeClient() {
+        override fun onProgressChanged(view: WebView, newProgress: Int) = listener.onProgress(newProgress)
+
+        override fun onReceivedTitle(view: WebView, title: String?) = listener.onTitle(title)
+
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            val popup = WebView(activity)
+            configure(popup)
+            popup.webViewClient = Client(popup = true)
+            popup.webChromeClient = object : WebChromeClient() {
+                override fun onCloseWindow(window: WebView) = closePopup(window)
+            }
+
+            val frame = FrameLayout(activity).apply { setBackgroundColor(Color.WHITE) }
+            frame.addView(popup, MATCH, MATCH)
+            val close = TextView(activity).apply {
+                text = "✕"
+                textSize = 18f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setBackgroundColor(0xCC000000.toInt())
+                setOnClickListener { closePopup(popup) }
+            }
+            frame.addView(close, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(8)
+                marginEnd = dp(8)
+            })
+            container.addView(frame, MATCH, MATCH)
+            popups.add(frame)
+
+            val transport = resultMsg.obj as WebView.WebViewTransport
+            transport.webView = popup
+            resultMsg.sendToTarget()
+            return true
+        }
+
+        override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+            fileCallback?.onReceiveValue(null)
+            fileCallback = callback
+            return try {
+                @Suppress("DEPRECATION")
+                activity.startActivityForResult(params.createIntent(), REQ_FILE)
+                true
+            } catch (e: ActivityNotFoundException) {
+                fileCallback = null
+                false
+            }
+        }
+
+        override fun onPermissionRequest(request: PermissionRequest) {
+            val allowed = allowedResources(request)
+            if (allowed.isEmpty()) {
+                request.deny()
+                return
+            }
+            val missing = allowed.flatMap { androidPermissions(it) }.filter {
+                activity.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+            }.distinct()
+            if (missing.isEmpty()) {
+                request.grant(allowed.toTypedArray())
+            } else {
+                pendingPermission?.deny()
+                pendingPermission = request
+                activity.requestPermissions(missing.toTypedArray(), REQ_PERMISSION)
+            }
+        }
+
+        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+            if (customView != null) {
+                callback.onCustomViewHidden()
+                return
+            }
+            customView = view
+            customCallback = callback
+            web.visibility = View.GONE
+            container.addView(view, MATCH, MATCH)
+            @Suppress("DEPRECATION")
+            activity.window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        }
+
+        override fun onHideCustomView() = exitFullscreen()
+    }
+
+    private fun exitFullscreen() {
+        val v = customView ?: return
+        container.removeView(v)
+        customView = null
+        customCallback?.onCustomViewHidden()
+        customCallback = null
+        web.visibility = View.VISIBLE
+        @Suppress("DEPRECATION")
+        activity.window.decorView.systemUiVisibility = normalSystemUiFlags
+    }
+
+    // ---------- popups ----------
+
+    private fun popupOf(frame: FrameLayout): WebView = frame.getChildAt(0) as WebView
+
+    private fun closePopup(w: WebView) {
+        val frame = popups.firstOrNull { popupOf(it) === w } ?: return
+        popups.remove(frame)
+        container.removeView(frame)
+        frame.removeAllViews()
+        w.stopLoading()
+        w.destroy()
+        CookieManager.getInstance().flush()
+    }
+
+    // ---------- permisos de cámara / micrófono ----------
+
+    private fun allowedResources(r: PermissionRequest): List<String> =
+        r.resources.filter { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE || it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }
+
+    private fun androidPermissions(resource: String): List<String> = when (resource) {
+        PermissionRequest.RESOURCE_AUDIO_CAPTURE -> listOf(Manifest.permission.RECORD_AUDIO)
+        PermissionRequest.RESOURCE_VIDEO_CAPTURE -> listOf(Manifest.permission.CAMERA)
+        else -> emptyList()
+    }
+
+    private fun hasPermission(resource: String) =
+        androidPermissions(resource).all { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
+    // ---------- descargas y enlaces externos ----------
+
+    private fun download(url: String, userAgent: String?, contentDisposition: String?, mime: String?) {
+        if (!url.startsWith("http")) {
+            Toast.makeText(activity, "Este tipo de descarga no es compatible", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val name = URLUtil.guessFileName(url, contentDisposition, mime)
+            val req = DownloadManager.Request(Uri.parse(url))
+                .setMimeType(mime)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+            if (userAgent != null) req.addRequestHeader("User-Agent", userAgent)
+            CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
+            (activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+            Toast.makeText(activity, "Descargando $name", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            openExternal(Uri.parse(url))
+        }
+    }
+
+    private fun openExternal(uri: Uri) {
+        try {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+        }
+    }
+
+    private fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        const val REQ_FILE = 7001
+        const val REQ_PERMISSION = 7002
+    }
+}
