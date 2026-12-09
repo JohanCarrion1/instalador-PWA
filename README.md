@@ -11,7 +11,9 @@ App Android que toma la dirección de una PWA y le crea un acceso directo propio
 
 ## Descargar el APK
 
-Cada push a `main` compila el APK con GitHub Actions: pestaña **Actions** → última corrida → artefacto `instalador-pwa-apk`.
+Cada cambio en `instalador-android` ejecuta las pruebas del generador de APK y compila el instalador. Descarga el artefacto **instalador-pwa-apk** de la [última compilación exitosa de esta rama](https://github.com/JohanCarrion1/instalador-PWA/actions?query=branch%3Ainstalador-android).
+
+Para compilar en local, usa JDK 17, Gradle 8.9 y Android SDK 34. Ejecuta `gradle :apkkit:test :app:assembleDebug`. El APK se genera en `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Limitaciones
 
