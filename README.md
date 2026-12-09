@@ -2,6 +2,10 @@
 
 # Brave Core
 
+El código del **Instalador PWA para Android** y su guía de instalación están en la [rama instalador-android](https://github.com/JohanCarrion1/instalador-PWA/tree/instalador-android). En [GitHub Actions](https://github.com/JohanCarrion1/instalador-PWA/actions?query=branch%3Ainstalador-android) puedes descargar el artefacto `instalador-pwa-apk`.
+
+Esta rama contiene el código de Brave Core. Sus dependencias Rust de `tools/crates` usan una copia local en `vendor/`; actualízalas con `npm run update_brave_tools_crates` desde una copia de desarrollo de Brave. [El script](tools/crates/update.py) actualiza también esa copia.
+
 Brave Core is a set of changes, APIs, and scripts used for customizing Chromium
 to make the Brave browser. Please also check
 https://github.com/brave/brave-browser which only holds the issues, releases and
