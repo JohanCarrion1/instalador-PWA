@@ -16,6 +16,8 @@ La app usa un filtro integrado de dominios. En **Listas de bloqueo** puedes impo
 
 [GitHub Actions](https://github.com/JohanCarrion1/instalador-PWA/actions?query=branch%3Ainstalador-android) publica el artefacto `instalador-pwa-apk` con `app-debug.apk`.
 
+La misma ejecución publica el artefacto `MiMo-Studio-prueba` con el ajuste de texto móvil. Tiene su propio paquete y se puede instalar junto a la versión publicada de MiMo Studio.
+
 Para compilar en local, usa JDK 17, Gradle 8.9 y Android SDK 34. Ejecuta `gradle :apkkit:test :core:testDebugUnitTest :app:assembleDebug`.
 
 Las apps usan Android WebView. La compatibilidad con notificaciones push, cámara, micrófono e inicio de sesión depende del sitio y del WebView del dispositivo.

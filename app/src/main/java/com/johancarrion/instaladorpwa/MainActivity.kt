@@ -298,7 +298,7 @@ class MainActivity : Activity() {
     private fun importFilters(uri: Uri) {
         io.execute {
             val result = runCatching {
-                val rules = contentResolver.openInputStream(uri)?.use(ContentBlocker::readRules).orEmpty()
+                val rules = contentResolver.openInputStream(uri)?.use { ContentBlocker.readRules(it) }.orEmpty()
                 require(rules.isNotEmpty()) { "El archivo no contiene reglas compatibles." }
                 filters.edit().putStringSet("rules", rules).apply()
                 rules.size
