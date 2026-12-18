@@ -1,9 +1,9 @@
-# Instalador PWA
+# Arion
 
-Convierte una web en una app Android con nombre, icono y paquete propios. Admite páginas con y sin manifiesto web.
+Navegador Android que convierte webs en apps con nombre, icono y paquete propios. Admite páginas con y sin manifiesto web.
 
-1. Pega el enlace o compártelo desde el navegador hacia **Instalador PWA**.
-2. Pulsa **Buscar app**. Puedes cambiar el nombre y activar el bloqueo de anuncios.
+1. Abre una web desde la barra de direcciones de Arion o compártela desde otro navegador.
+2. Pulsa **Instalar** en la barra. Puedes cambiar el nombre y activar el bloqueo de anuncios.
 3. Pulsa **Instalar app independiente**. Si Android lo solicita, permite instalar desde esta fuente y confirma en el instalador del sistema.
 
 **Crear acceso directo** mantiene el flujo de la pantalla de inicio. Las apps independientes aparecen en el listado de apps del teléfono y se desinstalan desde Android. Cada APK que generas se firma en ese dispositivo. Para reemplazarlo en el mismo teléfono, usa la misma URL y conserva el instalador y su clave.

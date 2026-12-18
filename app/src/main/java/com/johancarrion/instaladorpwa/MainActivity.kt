@@ -87,7 +87,7 @@ class MainActivity : Activity() {
         }
 
         content.addView(TextView(this).apply {
-            text = "Instalador PWA"
+            text = "Instalar web"
             textSize = 26f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Color.WHITE)
@@ -240,7 +240,7 @@ class MainActivity : Activity() {
         val settings = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
         @Suppress("DEPRECATION")
         runCatching { startActivityForResult(settings, INSTALL_PERMISSION) }
-            .onSuccess { status.text = "Permite instalar apps desde Instalador PWA y vuelve aquí." }
+            .onSuccess { status.text = "Permite instalar apps desde Arion y vuelve aquí." }
             .onFailure { status.text = "Este dispositivo no permite instalar desde esta fuente." }
     }
 
