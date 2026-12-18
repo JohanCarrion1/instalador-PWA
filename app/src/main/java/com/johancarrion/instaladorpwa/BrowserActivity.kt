@@ -2,12 +2,16 @@ package com.johancarrion.instaladorpwa
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.DownloadManager
+import android.app.role.RoleManager
 import android.content.DialogInterface
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.text.InputType
 import android.util.Patterns
 import android.view.Gravity
@@ -20,15 +24,34 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewFeature
+import com.johancarrion.instaladorpwa.BrowserRecords.ListName
+import com.johancarrion.core.ContentBlocker
 import com.johancarrion.core.PageZoom
 import com.johancarrion.core.WebHost
+import org.json.JSONArray
+import java.util.UUID
 
-class BrowserActivity : Activity(), WebHost.Listener {
+open class BrowserActivity : Activity(), WebHost.Listener {
     private lateinit var host: WebHost
     private lateinit var pageZoom: PageZoom
     private val siteZoom by lazy { SiteZoom(this) }
+    private val records by lazy { BrowserRecords(this) }
+    private val privateBrowsing get() = this is IncognitoActivity
+    private val privateZoom = mutableMapOf<String, Int>()
+    private val profileName by lazy { if (privateBrowsing) "arion-private-${UUID.randomUUID()}" else null }
+    private val tabs = mutableListOf(BrowserTab())
+    private var selectedTab = 0
+    private var desktopSite = false
+    private var blockedRequests = 0
+    private val protectionPreferences by lazy { getSharedPreferences("browser-protection", MODE_PRIVATE) }
+    private var blockingEnabled = true
     private lateinit var address: EditText
-    private lateinit var homeButton: Button
+    private lateinit var tabsLabel: TextView
     private lateinit var installButton: Button
     private lateinit var progressBar: ProgressBar
     private lateinit var page: FrameLayout
@@ -39,12 +62,18 @@ class BrowserActivity : Activity(), WebHost.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (privateBrowsing && !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            finish()
+            return
+        }
         val chrome = Color.rgb(11, 14, 29)
         window.statusBarColor = chrome
         window.navigationBarColor = chrome
 
         page = FrameLayout(this).apply { setBackgroundColor(chrome) }
-        home = BrowserHome(this, ::openFromHome)
+        blockingEnabled = protectionPreferences.getBoolean("enabled", true)
+        home = BrowserHome(this, privateBrowsing, ::openFromHome, ::showProtection)
+        home.showProtection(blockingEnabled, blockedRequests)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(chrome)
@@ -61,24 +90,28 @@ class BrowserActivity : Activity(), WebHost.Listener {
             addView(home, FrameLayout.LayoutParams(-1, -1))
         }
         root.addView(viewport, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(bottomBar())
         setContentView(root)
 
-        host = WebHost(this, page, this)
-        pageZoom = PageZoom(host.web)
-        host.web.setBackgroundColor(chrome)
-        host.web.settings.useWideViewPort = true
-
-        val restored = savedInstanceState?.getBundle("browser")?.let { host.web.restoreState(it) }
+        if (!privateBrowsing) restoreTabs(savedInstanceState)
+        updateTabCount()
+        createHost()
+        val restored = if (privateBrowsing) null
+            else savedInstanceState?.getBundle("browser")?.let { host.web.restoreState(it) }
+        val tab = tabs[selectedTab]
         if (restored != null) restored.currentItem?.url?.let(::onUrl)
-        if (restored != null && savedInstanceState?.getBoolean("showingHome") == false) {
-            showPage()
-        } else {
-            showHome()
-        }
-        if (restored == null && intent.action == Intent.ACTION_SEND) {
-            val shared = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-            val url = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(shared)?.value ?: shared
-            navigate(url)
+        if (restored != null && savedInstanceState?.getBoolean("showingHome") == false) showPage()
+        else if (restored == null && tab.url != null && !tab.home) tab.url?.let(::navigate)
+        else showHome()
+        if (savedInstanceState == null) {
+            when (intent.action) {
+                Intent.ACTION_SEND -> {
+                    val shared = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+                    val url = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(shared)?.value ?: shared
+                    navigate(url)
+                }
+                Intent.ACTION_VIEW -> intent.dataString?.takeIf(::isWebUrl)?.let(::navigate)
+            }
         }
     }
 
@@ -86,14 +119,8 @@ class BrowserActivity : Activity(), WebHost.Listener {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(14), dp(7), dp(7), dp(7))
 
-        homeButton = toolbarButton("⌂", "Inicio") { showHome() }.apply {
-            textSize = 25f
-            visibility = View.GONE
-        }
-        addView(homeButton, LinearLayout.LayoutParams(dp(38), dp(48)))
-
         address = EditText(this@BrowserActivity).apply {
-            hint = "Buscar o escribir dirección"
+            hint = if (privateBrowsing) "Pestaña de incógnito" else "Buscar o escribir dirección"
             textSize = 16f
             setTextColor(0xFFF5F4FF.toInt())
             setHintTextColor(0xFFBBBBD4.toInt())
@@ -121,9 +148,37 @@ class BrowserActivity : Activity(), WebHost.Listener {
             }
         addView(installButton, LinearLayout.LayoutParams(-2, dp(48)))
 
-        val menuButton = toolbarButton("⋮", "Más opciones") {}
-        menuButton.setOnClickListener { showMenu(menuButton) }
-        addView(menuButton, LinearLayout.LayoutParams(dp(44), dp(48)))
+    }
+
+    private fun bottomBar() = LinearLayout(this).apply {
+        setBackgroundColor(0xFF101329.toInt())
+        gravity = Gravity.CENTER_VERTICAL
+        fun action(mark: String, label: String, click: (View) -> Unit) {
+            val control = TextView(this@BrowserActivity).apply {
+                text = mark
+                textSize = 23f
+                setTextColor(0xFFD9D5FF.toInt())
+                gravity = Gravity.CENTER
+                contentDescription = label
+                isFocusable = true
+                setOnClickListener { click(this) }
+            }
+            if (label == "Pestañas") tabsLabel = control
+            addView(control, LinearLayout.LayoutParams(0, dp(56), 1f))
+        }
+        action("⌂", "Inicio") { showHome() }
+        if (!privateBrowsing) action("☆", "Favoritos") { showRecords(ListName.FAVORITES, "Favoritos") }
+        action("⌕", "Buscar") {
+            address.requestFocus()
+            getSystemService(InputMethodManager::class.java).showSoftInput(address, InputMethodManager.SHOW_IMPLICIT)
+        }
+        action("1", "Pestañas") { showTabs() }
+        action("⋮", "Más opciones") { showMenu(it) }
+    }
+
+    private fun updateTabCount() {
+        tabsLabel.text = tabs.size.toString()
+        tabsLabel.contentDescription = "Pestañas abiertas: ${tabs.size}"
     }
 
     private fun toolbarButton(label: String, description: String, action: () -> Unit) =
@@ -138,55 +193,351 @@ class BrowserActivity : Activity(), WebHost.Listener {
         }
 
     private fun showMenu(anchor: View) {
-        PopupMenu(this, anchor).apply {
-            if (!showingHome) {
-                menu.add("Atrás").apply {
-                    isEnabled = host.web.canGoBack()
-                    setOnMenuItemClickListener { host.goBack(); true }
+        val popup = PopupMenu(this, anchor)
+        if (Build.VERSION.SDK_INT >= 28) popup.menu.setGroupDividerEnabled(true)
+        fun entry(group: Int, label: String, action: () -> Unit) {
+            popup.menu.add(group, 0, 0, label).setOnMenuItemClickListener { action(); true }
+        }
+        entry(1, "Nueva pestaña") { newTab() }
+        if (!privateBrowsing) entry(1, "Nueva pestaña de incógnito") { openIncognito() }
+        entry(1, "Pestañas (${tabs.size})") { showTabs() }
+        entry(1, "Agrupar pestaña") { showTabGroups() }
+        if (!privateBrowsing) {
+            entry(2, "Historial") { showRecords(ListName.HISTORY, "Historial") }
+            entry(2, "Favoritos") { showRecords(ListName.FAVORITES, "Favoritos") }
+            entry(2, "Pestañas recientes") { showRecords(ListName.CLOSED, "Pestañas recientes") }
+        }
+        entry(2, "Descargas") { openDownloads() }
+        entry(2, "Asistente MiMo") { newTab("https://mimo.mi.com/studio/#/c") }
+        if (!showingHome) {
+            currentUrl?.let { url ->
+                entry(3, "Zoom · ${zoomLevel(url)} %") { showZoom(url) }
+                entry(3, "Buscar en la página") { showFindInPage() }
+                entry(3, "Traducir al español con Google") { translatePage(url) }
+                entry(3, "Modo de lectura") { showReader() }
+                if (!privateBrowsing) {
+                    entry(3, "Instalar o crear acceso directo") { openInstaller(url) }
+                    val favorite = records.list(ListName.FAVORITES).any { it.url == url }
+                    entry(3, if (favorite) "Quitar de favoritos" else "Añadir a favoritos") {
+                        toggleFavorite(url, favorite)
+                    }
                 }
-                menu.add("Adelante").apply {
-                    isEnabled = host.web.canGoForward()
-                    setOnMenuItemClickListener { host.web.goForward(); true }
-                }
-                menu.add("Recargar").apply {
-                    isEnabled = currentUrl != null
-                    setOnMenuItemClickListener { host.reload(); true }
-                }
-                currentUrl?.let { url ->
-                    menu.add("Zoom de página · ${siteZoom.level(url)} %").setOnMenuItemClickListener {
-                        showZoom(url)
+                popup.menu.add(3, 0, 0, "Sitio para computadoras").apply {
+                    isCheckable = true
+                    isChecked = desktopSite
+                    setOnMenuItemClickListener {
+                        desktopSite = !desktopSite
+                        host.setDesktopSite(desktopSite)
+                        host.reload()
                         true
                     }
-                    menu.add("Buscar en la página").setOnMenuItemClickListener {
-                        showFindInPage()
-                        true
+                }
+                entry(3, "Borrar almacenamiento del sitio") { confirmClearSite(url) }
+                entry(4, "Compartir página") { sharePage(url) }
+                entry(4, "Recargar") { host.reload() }
+            }
+            if (host.web.canGoBack()) entry(4, "Atrás") { host.goBack() }
+            if (host.web.canGoForward()) entry(4, "Adelante") { host.web.goForward() }
+        }
+        entry(5, "Configuración") { showSettings() }
+        popup.show()
+    }
+
+    private fun createHost() {
+        val rules = getSharedPreferences("content-filters", MODE_PRIVATE).getStringSet("rules", emptySet()).orEmpty()
+        val blocker = if (privateBrowsing) null else ContentBlocker(rules.toSet())
+        host = WebHost(this, page, this, contentBlocker = blocker, profileName = profileName)
+        host.blockingEnabled = blockingEnabled
+        pageZoom = PageZoom(host.web)
+        host.web.setBackgroundColor(0xFF0B0E1D.toInt())
+        host.web.settings.useWideViewPort = true
+        host.setDesktopSite(desktopSite)
+        enablePagePinchZoom(host.web, { currentUrl }, ::zoomLevel, pageZoom::apply, ::saveZoom)
+    }
+
+    private fun zoomLevel(url: String): Int =
+        if (privateBrowsing) PageZoom.siteHost(url)?.let { privateZoom[it] } ?: PageZoom.DEFAULT else siteZoom.level(url)
+
+    private fun saveZoom(url: String, level: Int) {
+        if (privateBrowsing) PageZoom.siteHost(url)?.let { privateZoom[it] = level }
+        else siteZoom.save(url, level)
+    }
+
+    private fun showTabs() {
+        val names = tabs.mapIndexed { index, tab ->
+            val url = if (index == selectedTab) currentUrl else tab.url
+            val title = if (index == selectedTab) host.web.title else tab.title
+            val name = tab.group?.let { "$it · " }.orEmpty() +
+                (title?.takeIf { !url.isNullOrEmpty() && it.isNotBlank() } ?: url ?: "Nueva pestaña")
+            if (index == selectedTab) "• $name" else name
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Pestañas")
+            .setItems(names) { _, index -> switchTab(index) }
+            .setPositiveButton("Nueva") { _, _ -> newTab() }
+            .setNeutralButton("Cerrar actual") { _, _ -> closeCurrentTab() }
+            .setNegativeButton("Cerrar", null)
+            .show()
+    }
+
+    private fun showTabGroups() {
+        val groups = tabs.mapNotNull { it.group }.distinct()
+        val items = groups + listOf("Nuevo grupo", "Quitar del grupo")
+        AlertDialog.Builder(this)
+            .setTitle("Agrupar pestaña")
+            .setItems(items.toTypedArray()) { _, index ->
+                val tab = tabs[selectedTab]
+                when {
+                    index < groups.size -> tab.group = groups[index]
+                    index == groups.size -> {
+                        val name = EditText(this).apply { hint = "Nombre del grupo"; setSingleLine() }
+                        AlertDialog.Builder(this).setTitle("Nuevo grupo").setView(name)
+                            .setPositiveButton("Guardar") { _, _ ->
+                                name.text.toString().trim().take(48).takeIf { it.isNotEmpty() }?.let { tab.group = it }
+                            }
+                            .setNegativeButton("Cancelar", null).show()
                     }
-                    menu.add("Compartir página").setOnMenuItemClickListener {
-                        val share = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, url)
-                        }
-                        startActivity(Intent.createChooser(share, "Compartir página"))
-                        true
-                    }
+                    else -> tab.group = null
                 }
             }
-            menu.add("Accesos directos y listas").setOnMenuItemClickListener {
-                openInstaller(null)
-                true
-            }
-            show()
+            .setNegativeButton("Cerrar", null).show()
+    }
+
+    private fun newTab(url: String? = null) {
+        if (tabs.size >= 12) {
+            Toast.makeText(this, "Ya tienes 12 pestañas abiertas", Toast.LENGTH_SHORT).show()
+            return
+        }
+        saveActiveTab()
+        tabs.add(BrowserTab())
+        activateTab(tabs.lastIndex)
+        if (url != null) navigate(url)
+        else {
+            address.requestFocus()
+            getSystemService(InputMethodManager::class.java).showSoftInput(address, InputMethodManager.SHOW_IMPLICIT)
         }
     }
 
+    private fun switchTab(index: Int) {
+        if (index == selectedTab) return
+        saveActiveTab()
+        activateTab(index)
+    }
+
+    private fun closeCurrentTab() {
+        if (!privateBrowsing) currentUrl?.let {
+            records.remember(ListName.CLOSED, BrowserRecords.Page(it, host.web.title.orEmpty()))
+        }
+        tabs.removeAt(selectedTab)
+        if (tabs.isEmpty()) tabs.add(BrowserTab())
+        activateTab(selectedTab.coerceAtMost(tabs.lastIndex))
+    }
+
+    private fun saveActiveTab() {
+        val tab = tabs[selectedTab]
+        tab.url = currentUrl
+        tab.title = host.web.title
+        tab.home = showingHome
+        tab.desktop = desktopSite
+        tab.history = Bundle().apply { host.web.saveState(this) }
+    }
+
+    private fun activateTab(index: Int) {
+        host.destroy()
+        selectedTab = index
+        updateTabCount()
+        val tab = tabs[index]
+        currentUrl = tab.url
+        desktopSite = tab.desktop
+        progressBar.visibility = View.GONE
+        createHost()
+        val restored = tab.history?.let { host.web.restoreState(it) }
+        tab.history = null
+        if (tab.home) showHome(remember = false)
+        else if (restored != null) showPage()
+        else if (tab.url != null) tab.url?.let(::navigate)
+        else showHome(remember = false)
+    }
+
+    private fun restoreTabs(state: Bundle?) {
+        if (state == null) return
+        @Suppress("DEPRECATION")
+        val saved = state.getParcelableArrayList<Bundle>("tabs") ?: return
+        if (saved.isEmpty()) return
+        tabs.clear()
+        saved.forEach { tab ->
+            tabs.add(BrowserTab(
+                url = tab.getString("url"),
+                title = tab.getString("title"),
+                home = tab.getBoolean("home", true),
+                desktop = tab.getBoolean("desktop"),
+                group = tab.getString("group")
+            ))
+        }
+        selectedTab = state.getInt("selectedTab").coerceIn(tabs.indices)
+        currentUrl = tabs[selectedTab].url
+        desktopSite = tabs[selectedTab].desktop
+    }
+
+    private fun openIncognito() {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            startActivity(Intent(this, IncognitoActivity::class.java))
+        } else {
+            Toast.makeText(this, "Actualiza Android System WebView para abrir incógnito", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun toggleFavorite(url: String, saved: Boolean) {
+        if (saved) records.remove(ListName.FAVORITES, url)
+        else records.remember(ListName.FAVORITES, BrowserRecords.Page(url, host.web.title.orEmpty()))
+        Toast.makeText(this, if (saved) "Favorito eliminado" else "Guardado en favoritos", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showRecords(list: ListName, label: String) {
+        val pages = records.list(list)
+        val builder = AlertDialog.Builder(this).setTitle(label).setPositiveButton("Cerrar", null)
+        if (pages.isEmpty()) builder.setMessage("Todavía está vacío.")
+        else builder.setItems(pages.map { it.label }.toTypedArray()) { _, index ->
+            if (list == ListName.CLOSED) newTab(pages[index].url) else navigate(pages[index].url)
+        }
+        if (list == ListName.HISTORY && pages.isNotEmpty()) {
+            builder.setNeutralButton("Borrar historial") { _, _ ->
+                AlertDialog.Builder(this).setMessage("¿Borrar el historial de Arion?")
+                    .setPositiveButton("Borrar") { _, _ ->
+                        records.clear(ListName.HISTORY)
+                        recentPage.edit().clear().apply()
+                        home.showRecent(null, null)
+                    }
+                    .setNegativeButton("Cancelar", null).show()
+            }
+        }
+        builder.show()
+    }
+
+    private fun openDownloads() {
+        runCatching { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) }
+            .onFailure { Toast.makeText(this, "Descargas no está disponible", Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun translatePage(url: String) {
+        val translation = Uri.parse("https://translate.google.com/translate").buildUpon()
+            .appendQueryParameter("sl", "auto")
+            .appendQueryParameter("tl", "es")
+            .appendQueryParameter("u", url)
+            .build()
+        newTab(translation.toString())
+    }
+
+    private fun showReader() {
+        host.web.evaluateJavascript(
+            "(document.querySelector('article, main, [role=main]') || document.body)?.innerText?.slice(0, 120000)"
+        ) { encoded ->
+            if (isFinishing || isDestroyed) return@evaluateJavascript
+            val text = runCatching { JSONArray("[$encoded]").optString(0) }.getOrDefault("").trim()
+            if (text.isBlank() || text == "null") {
+                Toast.makeText(this, "Esta página no tiene texto disponible", Toast.LENGTH_SHORT).show()
+                return@evaluateJavascript
+            }
+            val content = TextView(this).apply {
+                this.text = text
+                textSize = 18f
+                setTextIsSelectable(true)
+                setPadding(dp(22), dp(12), dp(22), dp(20))
+            }
+            AlertDialog.Builder(this).setTitle("Modo de lectura")
+                .setView(ScrollView(this).apply { addView(content) })
+                .setPositiveButton("Cerrar", null).show()
+        }
+    }
+
+    private fun confirmClearSite(url: String) {
+        val uri = Uri.parse(url)
+        val origin = "${uri.scheme}://${uri.encodedAuthority}"
+        AlertDialog.Builder(this).setTitle("Borrar almacenamiento del sitio")
+            .setMessage("Se vaciará el almacenamiento de esta página en Arion.")
+            .setPositiveButton("Borrar") { _, _ ->
+                if (currentUrl != url) return@setPositiveButton
+                host.deleteOrigin(origin)
+                host.web.evaluateJavascript(
+                    "void (async () => {" +
+                        "try { localStorage.clear(); sessionStorage.clear(); } catch (_) {}" +
+                        "try { for (const key of await caches.keys()) await caches.delete(key); } catch (_) {}" +
+                        "})()"
+                ) { Toast.makeText(this, "Almacenamiento borrado", Toast.LENGTH_SHORT).show() }
+            }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun sharePage(url: String) {
+        val share = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, url)
+        }
+        startActivity(Intent.createChooser(share, "Compartir página"))
+    }
+
+    private fun showProtection() {
+        val label = if (blockingEnabled) "Pausar bloqueo" else "Activar bloqueo"
+        AlertDialog.Builder(this).setTitle("Protección de Arion")
+            .setMessage("$blockedRequests solicitudes de anuncios y rastreadores bloqueadas desde que abriste Arion.")
+            .setPositiveButton(label) { _, _ ->
+                blockingEnabled = !blockingEnabled
+                protectionPreferences.edit().putBoolean("enabled", blockingEnabled).apply()
+                host.blockingEnabled = blockingEnabled
+                home.showProtection(blockingEnabled, blockedRequests)
+                if (!showingHome && currentUrl != null) host.reload()
+            }
+            .setNeutralButton("Listas") { _, _ -> openInstaller(null) }
+            .setNegativeButton("Cerrar", null).show()
+    }
+
+    override fun onBlockedRequest() {
+        runOnUiThread {
+            if (!isDestroyed) {
+                blockedRequests++
+                home.showProtection(blockingEnabled, blockedRequests)
+            }
+        }
+    }
+
+    private fun showSettings() {
+        val options = if (privateBrowsing) arrayOf("Permisos de Arion", "Navegador predeterminado")
+            else arrayOf("Permisos de Arion", "Navegador predeterminado", "Accesos directos y listas", "Protección")
+        AlertDialog.Builder(this).setTitle("Configuración").setItems(options) { _, index ->
+            when (index) {
+                0 -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                1 -> setDefaultBrowser()
+                2 -> openInstaller(null)
+                3 -> showProtection()
+            }
+        }.setNegativeButton("Cerrar", null).show()
+    }
+
+    private fun setDefaultBrowser() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val roles = getSystemService(RoleManager::class.java)
+            if (roles.isRoleHeld(RoleManager.ROLE_BROWSER)) {
+                Toast.makeText(this, "Arion ya es el navegador predeterminado", Toast.LENGTH_SHORT).show()
+                return
+            }
+            if (roles.isRoleAvailable(RoleManager.ROLE_BROWSER)) {
+                @Suppress("DEPRECATION")
+                startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_BROWSER), 7120)
+                return
+            }
+        }
+        startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+    }
+
     private fun showZoom(url: String) {
-        val levels = intArrayOf(50, 67, 80, 90, 100, 110, 125, 150, 175, 200)
+        val selected = zoomLevel(url)
+        val levels = (listOf(50, 67, 80, 90, 100, 110, 125, 150, 175, 200) + selected).distinct().sorted()
         val labels = levels.map { "$it %" }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Zoom de página")
-            .setSingleChoiceItems(labels, levels.indexOf(siteZoom.level(url))) { dialog, selected ->
-                val percent = levels[selected]
-                siteZoom.save(url, percent)
+            .setSingleChoiceItems(labels, levels.indexOf(selected)) { dialog, index ->
+                val percent = levels[index]
+                saveZoom(url, percent)
                 pageZoom.apply(url, percent)
                 dialog.dismiss()
             }
@@ -252,25 +603,25 @@ class BrowserActivity : Activity(), WebHost.Listener {
         showingHome = false
         home.visibility = View.GONE
         page.visibility = View.VISIBLE
-        homeButton.visibility = View.VISIBLE
-        installButton.visibility = View.VISIBLE
+        installButton.visibility = if (privateBrowsing) View.GONE else View.VISIBLE
         installButton.isEnabled = currentUrl != null
         address.setText(currentUrl)
         hideKeyboard()
         host.web.requestFocus()
     }
 
-    private fun showHome() {
-        if (!showingHome) host.web.url?.let(::rememberPage)
+    private fun showHome(remember: Boolean = true) {
+        if (remember && !showingHome) host.web.url?.let(::rememberPage)
         showingHome = true
         hideKeyboard()
         page.visibility = View.GONE
         home.visibility = View.VISIBLE
-        homeButton.visibility = View.GONE
         installButton.visibility = View.GONE
         progressBar.visibility = View.GONE
         address.setText("")
-        home.showRecent(recentPage.getString("url", null), recentPage.getString("title", null))
+        if (!privateBrowsing) {
+            home.showRecent(recentPage.getString("url", null), recentPage.getString("title", null))
+        }
         home.requestFocus()
     }
 
@@ -302,13 +653,14 @@ class BrowserActivity : Activity(), WebHost.Listener {
     }
 
     override fun onPageFinished(url: String) {
-        pageZoom.apply(url, siteZoom.level(url))
+        pageZoom.apply(url, zoomLevel(url))
         rememberPage(url)
     }
 
     private fun rememberPage(url: String) {
-        if (!isWebUrl(url)) return
+        if (privateBrowsing || !isWebUrl(url)) return
         val title = host.web.title?.trim()?.take(160)
+        records.remember(ListName.HISTORY, BrowserRecords.Page(url, title.orEmpty()))
         recentPage.edit().putString("url", url).putString("title", title).apply()
         if (showingHome) home.showRecent(url, title)
     }
@@ -330,26 +682,53 @@ class BrowserActivity : Activity(), WebHost.Listener {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBoolean("showingHome", showingHome)
-        outState.putBundle("browser", Bundle().apply { host.web.saveState(this) })
+        if (!privateBrowsing) {
+            saveActiveTab()
+            outState.putBoolean("showingHome", showingHome)
+            outState.putBundle("browser", tabs[selectedTab].history)
+            outState.putInt("selectedTab", selectedTab)
+            outState.putParcelableArrayList("tabs", ArrayList(tabs.map { tab ->
+                Bundle().apply {
+                    putString("url", tab.url)
+                    putString("title", tab.title)
+                    putBoolean("home", tab.home)
+                    putBoolean("desktop", tab.desktop)
+                    putString("group", tab.group)
+                }
+            }))
+        }
         super.onSaveInstanceState(outState)
     }
 
     override fun onPause() {
-        if (!showingHome) host.web.url?.let(::rememberPage)
-        host.onPause()
+        if (::host.isInitialized) {
+            if (!showingHome) host.web.url?.let(::rememberPage)
+            host.onPause()
+        }
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        host.onResume()
+        if (::host.isInitialized) host.onResume()
     }
 
     override fun onDestroy() {
-        host.destroy()
+        if (::host.isInitialized) {
+            host.destroy()
+            profileName?.let { runCatching { ProfileStore.getInstance().deleteProfile(it) } }
+        }
         super.onDestroy()
     }
+
+    private data class BrowserTab(
+        var url: String? = null,
+        var title: String? = null,
+        var home: Boolean = true,
+        var desktop: Boolean = false,
+        var group: String? = null,
+        var history: Bundle? = null
+    )
 
     private fun dp(value: Int) = (resources.displayMetrics.density * value).toInt()
 }

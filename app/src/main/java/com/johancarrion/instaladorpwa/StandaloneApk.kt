@@ -60,11 +60,15 @@ internal object StandaloneApk {
         }
     }
 
-    private fun packageName(url: String): String {
+    fun packageName(url: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(url.toByteArray(Charsets.UTF_8))
         val id = digest.take(12).joinToString("") { "%02x".format(it.toInt() and 255) }
         return "pwa.instalador.site$id"
     }
+
+    @Synchronized
+    fun signingCertificate(): ByteArray? =
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.getCertificate(SIGNING_ALIAS)?.encoded
 
     @Synchronized
     private fun signingKey(): SignerKey {

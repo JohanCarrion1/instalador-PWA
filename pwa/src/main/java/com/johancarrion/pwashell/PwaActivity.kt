@@ -99,7 +99,7 @@ class PwaActivity : Activity(), WebHost.Listener {
     }
 
     override fun onPageFinished(url: String) {
-        if (PageZoom.siteHost(url) == PageZoom.siteHost(startUrl)) pageZoom.apply(url, inheritedZoom)
+        syncZoom(url)
         if (!seeding) return
         seeding = false
         seedScript?.remove()
@@ -151,6 +151,13 @@ class PwaActivity : Activity(), WebHost.Listener {
     override fun onResume() {
         super.onResume()
         host.onResume()
+        host.web.url?.let(::syncZoom)
+    }
+
+    private fun syncZoom(url: String) {
+        if (PageZoom.siteHost(url) != PageZoom.siteHost(startUrl)) return
+        val percent = PageZoom.installedLevel(this, startUrl) ?: inheritedZoom
+        pageZoom.apply(url, percent)
     }
 
     override fun onDestroy() {

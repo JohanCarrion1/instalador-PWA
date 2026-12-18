@@ -11,6 +11,7 @@
     <!-- Para pedirle la sesión al navegador (Android 11+: visibilidad de paquetes) -->
     <queries>
         <provider android:authorities="com.johancarrion.instaladorpwa.seed" />
+        <provider android:authorities="com.johancarrion.instaladorpwa.site-zoom" />
     </queries>
 
     <application

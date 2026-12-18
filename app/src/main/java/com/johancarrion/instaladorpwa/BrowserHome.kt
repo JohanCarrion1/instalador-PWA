@@ -16,7 +16,14 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-internal class BrowserHome(context: Context, private val open: (String) -> Unit) : FrameLayout(context) {
+internal class BrowserHome(
+    context: Context,
+    private val incognito: Boolean,
+    private val open: (String) -> Unit,
+    private val protection: () -> Unit
+) : FrameLayout(context) {
+    private val protectionCount = text("", 27f, ACCENT, medium = true)
+    private val protectionState = text("", 13f, MUTED)
     private val recent = LinearLayout(context)
     private val recentTitle = text("", 16f, INK, medium = true)
     private val recentHost = text("", 13f, MUTED)
@@ -40,7 +47,8 @@ internal class BrowserHome(context: Context, private val open: (String) -> Unit)
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(30), dp(22), dp(20))
             addView(brand())
-            addView(text("Accesos rápidos", 15f, INK, medium = true), row(top = 28))
+            if (!incognito) addView(protectionCard(), row(top = 24))
+            addView(text("Accesos rápidos", 15f, INK, medium = true), row(top = 22))
             addView(shortcuts(), row(top = 12))
             addView(View(context), LinearLayout.LayoutParams(1, dp(100), 1f))
             addView(recentCard(), row())
@@ -49,6 +57,25 @@ internal class BrowserHome(context: Context, private val open: (String) -> Unit)
             isFillViewport = true
             addView(content, FrameLayout.LayoutParams(MATCH, WRAP))
         }, LayoutParams(MATCH, MATCH))
+    }
+
+    fun showProtection(enabled: Boolean, blocked: Int) {
+        protectionCount.text = blocked.toString()
+        protectionState.text = if (enabled) "Protección activa" else "Protección pausada"
+    }
+
+    private fun protectionCard() = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        background = interactiveSurface(0xD1191D37.toInt(), 20)
+        setPadding(dp(16), dp(12), dp(14), dp(12))
+        isFocusable = true
+        setOnClickListener { protection() }
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text("Anuncios y rastreadores bloqueados", 14f, INK, medium = true))
+            addView(protectionState, row(top = 4))
+        }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        addView(protectionCount, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(12) })
     }
 
     fun showRecent(url: String?, title: String?) {
@@ -65,12 +92,12 @@ internal class BrowserHome(context: Context, private val open: (String) -> Unit)
     }
 
     private fun brand() = LinearLayout(context).apply {
-        gravity = Gravity.CENTER_VERTICAL
+        gravity = Gravity.CENTER
         addView(ImageView(context).apply {
             setImageResource(R.mipmap.ic_launcher)
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(54), dp(54)))
-        addView(text(context.getString(R.string.app_name), 42f, INK, medium = true).apply {
+        addView(text(if (incognito) "Incógnito" else context.getString(R.string.app_name), 42f, INK, medium = true).apply {
             letterSpacing = -0.055f
             accessibilityHeading(true)
         }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(10) })

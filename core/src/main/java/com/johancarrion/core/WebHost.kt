@@ -26,6 +26,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -34,6 +35,7 @@ import android.widget.Toast
 import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
+import androidx.webkit.WebViewCompat
 import java.io.ByteArrayInputStream
 
 /**
@@ -45,12 +47,14 @@ class WebHost(
     private val activity: Activity,
     private val container: FrameLayout,
     private val listener: Listener,
-    private val contentBlocker: ContentBlocker? = null
+    private val contentBlocker: ContentBlocker? = null,
+    private val profileName: String? = null
 ) {
     interface Listener {
         fun onUrl(url: String) {}
         fun onTitle(title: String?) {}
         fun onProgress(percent: Int) {}
+        fun onBlockedRequest() {}
         /** La página principal terminó de cargar. */
         fun onPageFinished(url: String) {}
         /** Cada host que la página principal (o un popup) carga; sirve para exportar la sesión. */
@@ -63,6 +67,8 @@ class WebHost(
     /** Banderas de las barras del sistema a restaurar al salir de pantalla completa. */
     var normalSystemUiFlags: Int = 0
 
+    @Volatile var blockingEnabled: Boolean = true
+
     private val popups = ArrayList<FrameLayout>()
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var customView: View? = null
@@ -70,6 +76,7 @@ class WebHost(
     private var pendingPermission: PermissionRequest? = null
 
     init {
+        profileName?.let { WebViewCompat.setProfile(web, it) }
         configure(web)
         web.webViewClient = Client(popup = false)
         web.webChromeClient = MainChrome()
@@ -86,6 +93,26 @@ class WebHost(
 
     fun load(url: String) = web.loadUrl(url)
     fun reload() = web.reload()
+
+    private val mobileUserAgent by lazy { web.settings.userAgentString }
+
+    fun setDesktopSite(enabled: Boolean) {
+        val agent = if (enabled) {
+            mobileUserAgent.replace(Regex("\\(Linux; Android [^)]*\\)"), "(X11; Linux x86_64)")
+                .replace(" Mobile Safari/", " Safari/")
+        } else mobileUserAgent
+        if (web.settings.userAgentString != agent) web.settings.userAgentString = agent
+        web.settings.loadWithOverviewMode = enabled
+        setUserAgentMetadata(web, agent, mobile = !enabled)
+    }
+
+    private fun cookies(view: WebView = web) =
+        if (profileName == null) CookieManager.getInstance() else WebViewCompat.getProfile(view).cookieManager
+
+    fun deleteOrigin(origin: String) {
+        val storage = if (profileName == null) WebStorage.getInstance() else WebViewCompat.getProfile(web).webStorage
+        storage.deleteOrigin(origin)
+    }
 
     /** true si consumió el "atrás" (pantalla completa, popup o historial). */
     fun goBack(): Boolean {
@@ -106,13 +133,15 @@ class WebHost(
     }
 
     fun onPause() {
-        CookieManager.getInstance().flush()
+        cookies().flush()
         web.onPause()
     }
 
     fun onResume() = web.onResume()
 
     fun destroy() {
+        exitFullscreen()
+        if (contentBlocker != null) ServiceWorkerController.getInstance().setServiceWorkerClient(null)
         popups.toList().forEach { closePopup(popupOf(it)) }
         container.removeView(web)
         web.destroy()
@@ -136,6 +165,19 @@ class WebHost(
 
     // ---------- configuración del WebView ----------
 
+    private fun setUserAgentMetadata(view: WebView, ua: String, mobile: Boolean) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
+        val major = Regex("Chrome/(\\d+)").find(ua)?.groupValues?.get(1) ?: "126"
+        fun brand(name: String, version: String) = UserAgentMetadata.BrandVersion.Builder()
+            .setBrand(name).setMajorVersion(version).setFullVersion("$version.0.0.0").build()
+        val hints = UserAgentMetadata.Builder()
+            .setBrandVersionList(listOf(brand("Chromium", major), brand("Google Chrome", major), brand("Not.A/Brand", "24")))
+            .setMobile(mobile)
+            .setPlatform(if (mobile) "Android" else "Linux")
+            .build()
+        WebSettingsCompat.setUserAgentMetadata(view.settings, hints)
+    }
+
     private fun configure(w: WebView) {
         val s = w.settings
         s.javaScriptEnabled = true
@@ -155,31 +197,23 @@ class WebHost(
         // para que Google, Xiaomi, etc. no traten la app como un WebView incrustado.
         val ua = s.userAgentString.replace("; wv", "").replace(" Version/4.0", "")
         s.userAgentString = ua
-        val major = Regex("Chrome/(\\d+)").find(ua)?.groupValues?.get(1) ?: "126"
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
-            fun brand(name: String, v: String) = UserAgentMetadata.BrandVersion.Builder()
-                .setBrand(name).setMajorVersion(v).setFullVersion("$v.0.0.0").build()
-            val metadata = UserAgentMetadata.Builder()
-                .setBrandVersionList(listOf(brand("Chromium", major), brand("Google Chrome", major), brand("Not.A/Brand", "24")))
-                .setMobile(true)
-                .build()
-            WebSettingsCompat.setUserAgentMetadata(s, metadata)
-        }
+        setUserAgentMetadata(w, ua, mobile = true)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
             WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s, emptySet())
         }
 
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
+        cookies(w).setAcceptCookie(true)
+        cookies(w).setAcceptThirdPartyCookies(w, true)
         w.setDownloadListener { url, userAgent, contentDisposition, mime, _ -> download(url, userAgent, contentDisposition, mime) }
     }
 
     // ---------- navegación ----------
 
     private fun blockedResponse(request: WebResourceRequest): WebResourceResponse? {
-        if (request.isForMainFrame || request.url.scheme !in setOf("https", "http")) return null
+        if (!blockingEnabled || request.isForMainFrame || request.url.scheme !in setOf("https", "http")) return null
         val host = request.url.host ?: return null
         if (contentBlocker?.blocks(host) != true) return null
+        listener.onBlockedRequest()
         return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
     }
 
@@ -216,7 +250,7 @@ class WebHost(
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
-            CookieManager.getInstance().flush()
+            cookies().flush()
             if (!popup) {
                 mimoResponseLayout.apply(url)
                 if (url != null) {
@@ -258,6 +292,7 @@ class WebHost(
 
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
             val popup = WebView(activity)
+            profileName?.let { WebViewCompat.setProfile(popup, it) }
             configure(popup)
             popup.webViewClient = Client(popup = true)
             popup.webChromeClient = object : WebChromeClient() {
@@ -359,7 +394,7 @@ class WebHost(
         frame.removeAllViews()
         w.stopLoading()
         w.destroy()
-        CookieManager.getInstance().flush()
+        cookies().flush()
     }
 
     // ---------- permisos de cámara / micrófono ----------
@@ -390,7 +425,7 @@ class WebHost(
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
             if (userAgent != null) req.addRequestHeader("User-Agent", userAgent)
-            CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
+            cookies().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
             (activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
             Toast.makeText(activity, "Descargando $name", Toast.LENGTH_SHORT).show()
         } catch (_: Exception) {

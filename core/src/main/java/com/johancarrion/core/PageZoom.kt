@@ -1,5 +1,6 @@
 package com.johancarrion.core
 
+import android.content.Context
 import android.net.Uri
 import android.webkit.WebView
 import org.json.JSONObject
@@ -20,6 +21,17 @@ class PageZoom(private val web: WebView) {
         const val DEFAULT = 100
         const val CONFIG_KEY = "pageZoom"
         const val EXTRA = "com.johancarrion.instaladorpwa.PAGE_ZOOM"
+        const val METHOD_LEVEL = "level"
+        private val PROVIDER = Uri.parse("content://com.johancarrion.instaladorpwa.site-zoom")
+
+        fun installedLevel(context: Context, startUrl: String): Int? = try {
+            context.contentResolver.call(PROVIDER, METHOD_LEVEL, startUrl, null)
+                ?.getInt(CONFIG_KEY, DEFAULT)?.let(::limit)
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
 
         fun limit(percent: Int): Int = percent.coerceIn(50, 200)
 

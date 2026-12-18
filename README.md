@@ -6,9 +6,11 @@ Navegador Android que convierte webs en apps con nombre, icono y paquete propios
 2. Pulsa **Instalar** en la barra. Puedes cambiar el nombre y activar el bloqueo de anuncios.
 3. Pulsa **Instalar app independiente**. Si Android lo solicita, permite instalar desde esta fuente y confirma en el instalador del sistema.
 
-En el menú **⋮ → Zoom de página** puedes ajustar el tamaño de toda la página y guardar el porcentaje por sitio. Los APK y accesos directos que crees desde el navegador heredan ese porcentaje. Si ya tienes instalada una app web anterior, vuelve a generarla desde el mismo sitio para aplicar el nuevo zoom.
+En el menú **⋮ → Zoom** o con el gesto de dos dedos, Arion guarda el porcentaje por sitio. La app web lo vuelve a leer cada vez que la abres o vuelves a ella. Las apps web generadas antes de este cambio necesitan una actualización desde **Instalar** para activar la sincronización.
 
 **Crear acceso directo** mantiene el flujo de la pantalla de inicio. Las apps independientes aparecen en el listado de apps del teléfono y se desinstalan desde Android. Cada APK que generas se firma en ese dispositivo. Para reemplazarlo en el mismo teléfono, usa la misma URL y conserva el instalador y su clave.
+
+Desde la barra inferior puedes ir a **Inicio**, favoritos, búsqueda, pestañas y el menú **⋮**. El menú reúne las herramientas del navegador, incluidas las pestañas de incógnito con un perfil separado cuando Android System WebView lo admite.
 
 ## Bloqueo de anuncios
 

@@ -28,6 +28,8 @@ class PwaActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var web: WebView
     private lateinit var startUrl: String
+    private lateinit var pageZoom: PageZoom
+    private val siteZoom by lazy { SiteZoom(this) }
     private var barColor = DEFAULT_COLOR
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var customView: View? = null
@@ -80,18 +82,13 @@ class PwaActivity : Activity() {
         web.setDownloadListener { downloadUrl, _, _, _, _ -> openExternal(Uri.parse(downloadUrl)) }
 
         val mimoResponseLayout = MimoResponseLayout(web)
-        val pageZoom = PageZoom(web)
-        val siteZoom = SiteZoom(this)
-        val startHost = PageZoom.siteHost(startUrl)
+        pageZoom = PageZoom(web)
         val hasInheritedZoom = intent.hasExtra(PageZoom.EXTRA)
         if (hasInheritedZoom) web.settings.useWideViewPort = true
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String?) {
                 mimoResponseLayout.apply(url)
-                if (url != null && PageZoom.siteHost(url) == startHost) {
-                    val percent = intent.getIntExtra(PageZoom.EXTRA, siteZoom.level(url))
-                    pageZoom.apply(url, percent)
-                }
+                if (url != null) syncZoom(url)
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
@@ -230,7 +227,16 @@ class PwaActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        web.onResume()
+        if (::web.isInitialized) {
+            web.onResume()
+            web.url?.let(::syncZoom)
+        }
+    }
+
+    private fun syncZoom(url: String) {
+        if (PageZoom.siteHost(url) != PageZoom.siteHost(startUrl)) return
+        val fallback = intent.getIntExtra(PageZoom.EXTRA, PageZoom.DEFAULT)
+        pageZoom.apply(url, siteZoom.savedLevel(url) ?: fallback)
     }
 
     override fun onDestroy() {
