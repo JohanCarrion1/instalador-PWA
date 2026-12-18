@@ -30,6 +30,10 @@ internal class BrowserPreferences(context: Context) {
 
     private fun engineKey(privateMode: Boolean) = if (privateMode) "private-engine" else "engine"
 
+    var recentQuickLinks: Boolean
+        get() = prefs.getBoolean("recent-quick-links", false)
+        set(enabled) { prefs.edit().putBoolean("recent-quick-links", enabled).apply() }
+
     var darkPages: Boolean
         get() = prefs.getBoolean("dark-pages", false)
         set(enabled) { prefs.edit().putBoolean("dark-pages", enabled).apply() }

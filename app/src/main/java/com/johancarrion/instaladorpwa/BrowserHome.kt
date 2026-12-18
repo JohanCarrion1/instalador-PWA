@@ -20,10 +20,13 @@ internal class BrowserHome(
     context: Context,
     private val incognito: Boolean,
     private val open: (String) -> Unit,
-    private val protection: () -> Unit
+    private val protection: () -> Unit,
+    private val toggleQuickLinks: () -> Unit
 ) : FrameLayout(context) {
     private val protectionCount = text("", 27f, ACCENT, medium = true)
     private val protectionState = text("", 13f, MUTED)
+    private val quickLinks = LinearLayout(context)
+    private val quickLinkMode = text("Favoritos", 13f, ACCENT, medium = true)
     private val recent = LinearLayout(context)
     private val recentTitle = text("", 16f, INK, medium = true)
     private val recentHost = text("", 13f, MUTED)
@@ -48,15 +51,25 @@ internal class BrowserHome(
             setPadding(dp(22), dp(30), dp(22), dp(20))
             addView(brand())
             if (!incognito) addView(protectionCard(), row(top = 24))
-            addView(text("Accesos rápidos", 15f, INK, medium = true), row(top = 22))
-            addView(shortcuts(), row(top = 12))
-            addView(View(context), LinearLayout.LayoutParams(1, dp(100), 1f))
-            addView(recentCard(), row())
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(text("Accesos rápidos", 15f, INK, medium = true), LinearLayout.LayoutParams(0, WRAP, 1f))
+                if (!incognito) addView(quickLinkMode.apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(12), 0, dp(12), 0)
+                    background = interactiveSurface(BrowserChrome.card, 14)
+                    isFocusable = true
+                    setOnClickListener { toggleQuickLinks() }
+                }, LinearLayout.LayoutParams(WRAP, dp(48)))
+            }, row(top = 18))
+            addView(quickLinks, row(top = 6))
+            addView(recentCard(), row(top = 18))
         }
         addView(ScrollView(context).apply {
             isFillViewport = true
             addView(content, FrameLayout.LayoutParams(MATCH, WRAP))
         }, LayoutParams(MATCH, MATCH))
+        showQuickLinks(emptyList(), showRecent = false)
     }
 
     fun showProtection(enabled: Boolean, blocked: Int) {
@@ -66,7 +79,7 @@ internal class BrowserHome(
 
     private fun protectionCard() = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
-        background = interactiveSurface(0xD1191D37.toInt(), 20)
+        background = interactiveSurface(0xE3193038.toInt(), 20)
         setPadding(dp(16), dp(12), dp(14), dp(12))
         isFocusable = true
         setOnClickListener { protection() }
@@ -103,15 +116,20 @@ internal class BrowserHome(
         }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(10) })
     }
 
-    private fun shortcuts() = LinearLayout(context).apply {
-        val links = listOf(
-            Shortcut("MiMo Studio", "M", "https://mimo.mi.com/studio/#/c", 0xFF5943A0.toInt()),
-            Shortcut("Google", "G", "https://www.google.com/", 0xFF2C645F.toInt()),
-            Shortcut("Wikipedia", "W", "https://es.wikipedia.org/", 0xFF3F486D.toInt())
-        )
+    fun showQuickLinks(pages: List<BrowserRecords.Page>, showRecent: Boolean) {
+        quickLinks.removeAllViews()
+        quickLinkMode.text = if (showRecent) "Recientes ↔" else "Favoritos ↔"
+        quickLinkMode.contentDescription = if (showRecent) "Mostrar favoritos" else "Mostrar sitios recientes"
+        val links = if (pages.isEmpty()) listOf(
+            Shortcut("MiMo Studio", "M", "https://mimo.mi.com/studio/#/c", 0xFF315B66.toInt()),
+            Shortcut("Google", "G", "https://www.google.com/", 0xFF345D51.toInt()),
+            Shortcut("Wikipedia", "W", "https://es.wikipedia.org/", 0xFF365968.toInt())
+        ) else pages.distinctBy { Uri.parse(it.url).host }.take(4).map { page ->
+            Shortcut(page.label, page.label.take(1).uppercase(), page.url, BrowserChrome.card)
+        }
         links.forEachIndexed { index, item ->
-            addView(shortcut(item), LinearLayout.LayoutParams(0, WRAP, 1f).apply {
-                if (index > 0) marginStart = dp(10)
+            quickLinks.addView(shortcut(item), LinearLayout.LayoutParams(0, WRAP, 1f).apply {
+                if (index > 0) marginStart = dp(8)
             })
         }
     }
@@ -120,7 +138,7 @@ internal class BrowserHome(
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(dp(4), dp(12), dp(4), dp(12))
-        background = interactiveSurface(0xD1191D37.toInt(), 18)
+        background = interactiveSurface(0xE3193038.toInt(), 18)
         isFocusable = true
         contentDescription = item.name
         setOnClickListener { open(item.url) }
@@ -141,7 +159,7 @@ internal class BrowserHome(
     private fun recentCard() = recent.apply {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(15), dp(13), dp(15), dp(13))
-        background = interactiveSurface(0xEF181B33.toInt(), 22)
+        background = interactiveSurface(0xEF1A3038.toInt(), 22)
         visibility = GONE
         isFocusable = true
 
@@ -195,9 +213,9 @@ internal class BrowserHome(
     private companion object {
         const val MATCH = LayoutParams.MATCH_PARENT
         const val WRAP = LayoutParams.WRAP_CONTENT
-        val NIGHT = 0xFF090C1C.toInt()
+        val NIGHT = BrowserChrome.background
         val INK = 0xFFF5F4FF.toInt()
         val MUTED = 0xFFBBBBD4.toInt()
-        val ACCENT = 0xFFD0C3FF.toInt()
+        val ACCENT = BrowserChrome.accent
     }
 }

@@ -52,10 +52,14 @@ class MainActivity : Activity() {
     private var pendingApk: File? = null
     private val filters by lazy { getSharedPreferences("content-filters", MODE_PRIVATE) }
 
-    private companion object {
+    internal companion object {
+        const val ACTION_INSTALL = "com.johancarrion.instaladorpwa.INSTALL_WEB_APP"
+        const val ACTION_SHORTCUT = "com.johancarrion.instaladorpwa.CREATE_WEB_SHORTCUT"
         const val CHOOSE_FILTERS = 7010
         const val INSTALL_PERMISSION = 7011
     }
+    private val installOnly get() = intent.action == ACTION_INSTALL
+    private val shortcutOnly get() = intent.action == ACTION_SHORTCUT
     private val io = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
 
@@ -68,7 +72,7 @@ class MainActivity : Activity() {
             File(File(cacheDir, "generated-apks"), it).takeIf(File::isFile)
         }
 
-        if (intent?.action == Intent.ACTION_SEND) {
+        if (intent.action == Intent.ACTION_SEND || installOnly || shortcutOnly) {
             val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
             val link = Regex("https?://\\S+").find(text)?.value ?: text.trim()
             if (link.isNotEmpty()) {
@@ -81,23 +85,36 @@ class MainActivity : Activity() {
     // ---------- UI (programática, sin librerías) ----------
 
     private fun buildUi() {
-        val bg = Color.parseColor("#121212")
-        val card = Color.parseColor("#1E1E1E")
-        val muted = Color.parseColor("#9AA0A6")
+        val bg = BrowserChrome.background
+        val card = BrowserChrome.surface
+        val muted = BrowserChrome.secondary
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(28), dp(20), dp(28))
         }
 
+        content.addView(Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "‹  Volver al navegador"
+            isAllCaps = false
+            setTextColor(BrowserChrome.accent)
+            setOnClickListener { finish() }
+        }, LinearLayout.LayoutParams(-2, dp(48)))
         content.addView(TextView(this).apply {
-            text = "Instalar web"
+            text = when {
+                installOnly -> "Instalar app"
+                shortcutOnly -> "Crear acceso directo"
+                else -> "Instalar y crear acceso directo"
+            }
             textSize = 26f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Color.WHITE)
         })
         content.addView(TextView(this).apply {
-            text = "Pega una dirección web y crea una app Android con su propio icono."
+            text = if (shortcutOnly) "El icono abrirá la web con tu sesión de Arion."
+            else "Elige la dirección y el nombre que aparecerán al instalar la web."
             textSize = 14f
             setTextColor(muted)
             setPadding(0, dp(6), 0, dp(18))
@@ -129,7 +146,7 @@ class MainActivity : Activity() {
 
         previewBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(card)
+            background = BrowserChrome.shape(this@MainActivity, card, 18)
             setPadding(dp(16), dp(16), dp(16), dp(16))
             visibility = View.GONE
         }
@@ -153,8 +170,8 @@ class MainActivity : Activity() {
             text = "Bloquear anuncios y rastreadores"
             isChecked = false
         }
-        previewBox.addView(adBlock, lp(top = 8))
-        previewBox.addView(Button(this).apply {
+        if (!shortcutOnly) previewBox.addView(adBlock, lp(top = 8))
+        if (!shortcutOnly) previewBox.addView(Button(this).apply {
             text = "Listas de bloqueo"
             setOnClickListener { showFilters() }
         }, lp())
@@ -162,18 +179,18 @@ class MainActivity : Activity() {
             text = "Compartir sesión con Arion"
             isChecked = true
         }
-        previewBox.addView(sharedProfile, lp(top = 8))
-        previewBox.addView(TextView(this).apply {
+        if (!shortcutOnly) previewBox.addView(sharedProfile, lp(top = 8))
+        if (!shortcutOnly) previewBox.addView(TextView(this).apply {
             text = "Usa las mismas cuentas y datos del sitio que Arion. Desactívalo si quieres iniciar sesión por separado."
             setTextColor(muted)
         }, lp())
         installButton = Button(this).apply {
-            text = "Instalar APK"
+            text = "Instalar app"
             setOnClickListener { installStandalone() }
         }
-        previewBox.addView(installButton, lp(top = 12))
-        previewBox.addView(Button(this).apply {
-            text = "Crear acceso directo con sesión de Arion"
+        if (!shortcutOnly) previewBox.addView(installButton, lp(top = 12))
+        if (!installOnly) previewBox.addView(Button(this).apply {
+            text = "Crear acceso directo"
             setOnClickListener { installShortcut() }
         }, lp())
         content.addView(previewBox, lp())
@@ -212,6 +229,7 @@ class MainActivity : Activity() {
         io.execute {
             val result = runCatching { PwaFetcher.fetch(raw) }
             ui.post {
+                if (isDestroyed || isFinishing) return@post
                 searchBtn.isEnabled = true
                 result.onSuccess { show(it, zoom) }
                     .onFailure { status.text = "No se pudo leer la página: ${it.message ?: it.javaClass.simpleName}" }
