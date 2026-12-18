@@ -1,21 +1,21 @@
 # Instalador PWA
 
-App Android que toma la dirección de una PWA y le crea un acceso directo propio (nombre e ícono propios, pantalla completa, sin barra de direcciones y con su propia entrada en recientes).
+Convierte una web en una app Android con nombre, icono y paquete propios. Admite páginas con y sin manifiesto web.
 
-## Cómo se usa
+1. Pega el enlace o compártelo desde el navegador hacia **Instalador PWA**.
+2. Pulsa **Buscar app**. Puedes cambiar el nombre y activar el bloqueo de anuncios.
+3. Pulsa **Instalar app independiente**. Si Android lo solicita, permite instalar desde esta fuente y confirma en el instalador del sistema.
 
-1. Abre la app y pega la URL de la PWA (o compártela desde el navegador hacia **Instalador PWA**).
-2. Pulsa **Buscar app**: lee el `manifest` de la página (nombre, ícono, color).
-3. Cambia el nombre si quieres y pulsa **Instalar en pantalla de inicio**.
-4. Confirma el diálogo del sistema.
+**Crear acceso directo** mantiene el flujo de la pantalla de inicio. Las apps independientes aparecen en el listado de apps del teléfono y se desinstalan desde Android. Cada APK que generas se firma en ese dispositivo. Para reemplazarlo en el mismo teléfono, usa la misma URL y conserva el instalador y su clave.
 
-## Descargar el APK
+## Bloqueo de anuncios
 
-Cada cambio en `instalador-android` ejecuta las pruebas del generador de APK y compila el instalador. Descarga el artefacto **instalador-pwa-apk** de la [última compilación exitosa de esta rama](https://github.com/JohanCarrion1/instalador-PWA/actions?query=branch%3Ainstalador-android).
+La app usa un filtro integrado de dominios. En **Listas de bloqueo** puedes importar un archivo hosts, una lista de dominios o reglas sin modificadores como `||anuncios.example.org^`. Las excepciones se escriben como `@@||dominio.example.org^`. Para aplicar cambios en una app ya instalada, vuelve a generarla con la misma URL.
 
-Para compilar en local, usa JDK 17, Gradle 8.9 y Android SDK 34. Ejecuta `gradle :apkkit:test :app:assembleDebug`. El APK se genera en `app/build/outputs/apk/debug/app-debug.apk`.
+## APK y compilación
 
-## Limitaciones
+[GitHub Actions](https://github.com/JohanCarrion1/instalador-PWA/actions?query=branch%3Ainstalador-android) publica el artefacto `instalador-pwa-apk` con `app-debug.apk`.
 
-- Usa el `WebView` del sistema, no el motor completo de Chrome: notificaciones push, cámara/micrófono y otras APIs avanzadas pueden no funcionar.
-- Los accesos directos son de esta app; no son APKs independientes como los WebAPK de Chrome.
+Para compilar en local, usa JDK 17, Gradle 8.9 y Android SDK 34. Ejecuta `gradle :apkkit:test :core:testDebugUnitTest :app:assembleDebug`.
+
+Las apps usan Android WebView. La compatibilidad con notificaciones push, cámara, micrófono e inicio de sesión depende del sitio y del WebView del dispositivo.

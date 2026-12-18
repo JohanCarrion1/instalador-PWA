@@ -2,6 +2,7 @@ package com.johancarrion.instaladorpwa
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
@@ -13,16 +14,21 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.content.FileProvider
+import com.johancarrion.core.ContentBlocker
+import java.io.File
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
@@ -35,8 +41,17 @@ class MainActivity : Activity() {
     private lateinit var nameInput: EditText
     private lateinit var previewUrl: TextView
     private lateinit var listBox: LinearLayout
+    private lateinit var installButton: Button
+    private lateinit var adBlock: CheckBox
 
     private var current: PwaInfo? = null
+    private var pendingApk: File? = null
+    private val filters by lazy { getSharedPreferences("content-filters", MODE_PRIVATE) }
+
+    private companion object {
+        const val CHOOSE_FILTERS = 7010
+        const val INSTALL_PERMISSION = 7011
+    }
     private val io = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
 
@@ -45,6 +60,9 @@ class MainActivity : Activity() {
         store = PwaStore(this)
         buildUi()
         refreshList()
+        pendingApk = savedInstanceState?.getString("pendingApk")?.let {
+            File(File(cacheDir, "generated-apks"), it).takeIf(File::isFile)
+        }
 
         if (intent?.action == Intent.ACTION_SEND) {
             val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
@@ -75,7 +93,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
         })
         content.addView(TextView(this).apply {
-            text = "Pega la dirección de una PWA y créale un acceso directo propio, sin barra de direcciones."
+            text = "Pega una dirección web y crea una app Android con su propio icono."
             textSize = 14f
             setTextColor(muted)
             setPadding(0, dp(6), 0, dp(18))
@@ -114,7 +132,7 @@ class MainActivity : Activity() {
         previewIcon = ImageView(this)
         previewBox.addView(previewIcon, LinearLayout.LayoutParams(dp(84), dp(84)).apply { gravity = Gravity.CENTER_HORIZONTAL })
         nameInput = EditText(this).apply {
-            hint = "Nombre del acceso directo"
+            hint = "Nombre de la app"
             setHintTextColor(muted)
             setTextColor(Color.WHITE)
             setSingleLine()
@@ -127,14 +145,28 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         previewBox.addView(previewUrl, lp())
+        adBlock = CheckBox(this).apply {
+            text = "Bloquear anuncios y rastreadores"
+            isChecked = false
+        }
+        previewBox.addView(adBlock, lp(top = 8))
         previewBox.addView(Button(this).apply {
-            text = "Instalar en pantalla de inicio"
-            setOnClickListener { install() }
-        }, lp(top = 12))
+            text = "Listas de bloqueo"
+            setOnClickListener { showFilters() }
+        }, lp())
+        installButton = Button(this).apply {
+            text = "Instalar app independiente"
+            setOnClickListener { installStandalone() }
+        }
+        previewBox.addView(installButton, lp(top = 12))
+        previewBox.addView(Button(this).apply {
+            text = "Crear acceso directo"
+            setOnClickListener { installShortcut() }
+        }, lp())
         content.addView(previewBox, lp())
 
         content.addView(TextView(this).apply {
-            text = "Instaladas"
+            text = "Accesos directos"
             textSize = 18f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Color.WHITE)
@@ -154,9 +186,10 @@ class MainActivity : Activity() {
 
     private fun search() {
         val raw = urlInput.text.toString().trim()
-        if (raw.isEmpty()) return
+        if (raw.isEmpty() || !searchBtn.isEnabled) return
         status.text = "Buscando…"
         previewBox.visibility = View.GONE
+        current = null
         searchBtn.isEnabled = false
         io.execute {
             val result = runCatching { PwaFetcher.fetch(raw) }
@@ -174,10 +207,121 @@ class MainActivity : Activity() {
         nameInput.setText(info.name)
         previewUrl.text = info.startUrl
         previewBox.visibility = View.VISIBLE
-        status.text = if (info.hasManifest) "PWA detectada." else "Esta página no tiene manifest; se instalará igual como app web."
+        status.text = if (info.hasManifest) "PWA detectada." else "Puedes crear la app aunque la página no ofrezca instalación."
     }
 
-    private fun install() {
+    private fun installStandalone() {
+        val info = current ?: return
+        val name = nameInput.text.toString().trim().ifEmpty { info.name }
+        val enabled = adBlock.isChecked
+        val rules = filters.getStringSet("rules", emptySet()).orEmpty().toSet()
+        installButton.isEnabled = false
+        searchBtn.isEnabled = false
+        status.text = "Preparando APK…"
+        io.execute {
+            val result = runCatching { StandaloneApk.build(applicationContext, info, name, enabled, rules) }
+            ui.post {
+                if (isDestroyed || isFinishing) return@post
+                installButton.isEnabled = true
+                searchBtn.isEnabled = true
+                result.onSuccess { apk ->
+                    pendingApk = apk
+                    if (packageManager.canRequestPackageInstalls()) {
+                        openPackageInstaller()
+                    } else {
+                        askForInstallPermission()
+                    }
+                }.onFailure { status.text = "No se pudo generar el APK: ${it.message ?: it.javaClass.simpleName}" }
+            }
+        }
+    }
+
+    private fun askForInstallPermission() {
+        val settings = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+        @Suppress("DEPRECATION")
+        runCatching { startActivityForResult(settings, INSTALL_PERMISSION) }
+            .onSuccess { status.text = "Permite instalar apps desde Instalador PWA y vuelve aquí." }
+            .onFailure { status.text = "Este dispositivo no permite instalar desde esta fuente." }
+    }
+
+    private fun openPackageInstaller() {
+        val apk = pendingApk ?: return
+        pendingApk = null
+        runCatching {
+            val uri = FileProvider.getUriForFile(this, "$packageName.generated-apks", apk)
+            startActivity(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                clipData = ClipData.newRawUri("APK", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            })
+        }.onSuccess { status.text = "Confirma la instalación en Android." }
+            .onFailure { status.text = "Android no pudo abrir el APK: ${it.message}" }
+    }
+
+    private fun showFilters() {
+        val count = filters.getStringSet("rules", emptySet()).orEmpty().size
+        AlertDialog.Builder(this)
+            .setTitle("Listas de bloqueo")
+            .setMessage("Filtro integrado de anuncios y rastreadores. Puedes añadir una lista de dominios o un archivo hosts. Usa @@||dominio^ para permitir un dominio. Reglas importadas: $count.")
+            .setNegativeButton("Cerrar", null)
+            .setNeutralButton("Borrar lista") { _, _ ->
+                filters.edit().remove("rules").apply()
+                status.text = "Lista importada eliminada."
+            }
+            .setPositiveButton("Importar") { _, _ ->
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                @Suppress("DEPRECATION")
+                runCatching { startActivityForResult(picker, CHOOSE_FILTERS) }
+                    .onFailure { status.text = "No hay un selector de archivos disponible." }
+            }
+            .show()
+    }
+
+    @Deprecated("Deprecated in Android")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            INSTALL_PERMISSION -> if (packageManager.canRequestPackageInstalls()) {
+                openPackageInstaller()
+            } else {
+                status.text = "Android requiere permiso para instalar el APK."
+            }
+            CHOOSE_FILTERS -> if (resultCode == RESULT_OK) {
+                data?.data?.let(::importFilters)
+            }
+        }
+    }
+
+    private fun importFilters(uri: Uri) {
+        io.execute {
+            val result = runCatching {
+                val rules = contentResolver.openInputStream(uri)?.use(ContentBlocker::readRules).orEmpty()
+                require(rules.isNotEmpty()) { "El archivo no contiene reglas compatibles." }
+                filters.edit().putStringSet("rules", rules).apply()
+                rules.size
+            }
+            ui.post {
+                if (isDestroyed || isFinishing) return@post
+                result.onSuccess { status.text = "$it reglas importadas para las próximas instalaciones." }
+                    .onFailure { status.text = "No se pudo importar la lista: ${it.message}" }
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingApk?.let { outState.putString("pendingApk", it.name) }
+    }
+
+    override fun onDestroy() {
+        io.shutdown()
+        super.onDestroy()
+    }
+
+    private fun installShortcut() {
         val info = current ?: return
         val name = nameInput.text.toString().trim().ifEmpty { info.name }
         val sm = getSystemService(ShortcutManager::class.java)

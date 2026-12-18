@@ -41,9 +41,12 @@ object PwaFetcher {
 
     fun fetch(input: String): PwaInfo {
         val pageUrl = normalize(input)
-        val page = getText(pageUrl)
-        val finalUrl = page.first
-        val html = page.second
+        val parsed = URL(pageUrl)
+        require(parsed.protocol in setOf("http", "https") && parsed.host.isNotBlank() && parsed.userInfo == null) {
+            "Escribe una dirección web HTTP o HTTPS válida."
+        }
+        // Las webs que exigen sesión o JavaScript también pueden abrirse como app.
+        val (finalUrl, html) = runCatching { getText(pageUrl) }.getOrDefault(pageUrl to "")
 
         val links = linkRe.findAll(html).map { it.value }.toList()
         fun rels(tag: String) = (attr(tag, "rel") ?: "").lowercase().split(Regex("\\s+"))
@@ -62,7 +65,14 @@ object PwaFetcher {
                 val m = JSONObject(getText(manifestUrl).second)
                 hasManifest = true
                 name = m.optString("short_name").ifBlank { m.optString("name") }.ifBlank { null }
-                m.optString("start_url").takeIf { it.isNotBlank() }?.let { startUrl = resolve(manifestUrl, it) }
+                m.optString("start_url").takeIf { it.isNotBlank() }?.let {
+                    val candidate = URL(resolve(manifestUrl, it))
+                    val pageOrigin = URL(finalUrl)
+                    if (candidate.protocol == pageOrigin.protocol &&
+                        candidate.host.equals(pageOrigin.host, ignoreCase = true) &&
+                        effectivePort(candidate) == effectivePort(pageOrigin) && candidate.userInfo == null
+                    ) startUrl = candidate.toString()
+                }
                 theme = parseColor(m.optString("theme_color"))
                 background = parseColor(m.optString("background_color"))
                 val icons = m.optJSONArray("icons")
@@ -102,7 +112,9 @@ object PwaFetcher {
                 val href = attr(tag, "href") ?: continue
                 if (attr(tag, "type")?.contains("svg") == true || href.substringBefore('?').endsWith(".svg", true)) continue
                 val size = firstNumber(attr(tag, "sizes") ?: "").let { if (it == 0 && "apple-touch-icon" in r) 180 else it }
-                candidates += IconCandidate(resolve(finalUrl, href), size, false)
+                runCatching { resolve(finalUrl, href) }.getOrNull()?.let {
+                    candidates += IconCandidate(it, size, false)
+                }
             }
         }
 
@@ -212,6 +224,8 @@ object PwaFetcher {
             .find(tag)?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } }
 
     private fun resolve(base: String, ref: String): String = URL(URL(base), ref.trim()).toString()
+
+    private fun effectivePort(url: URL) = if (url.port == -1) url.defaultPort else url.port
 
     private fun firstNumber(sizes: String): Int =
         Regex("\\d+").find(sizes)?.value?.toIntOrNull() ?: 0

@@ -3,6 +3,8 @@ name: Build APK
 on:
   push:
     branches: [instalador-android]
+  pull_request:
+    branches: [instalador-android]
   workflow_dispatch:
 
 permissions:
@@ -26,8 +28,8 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Probar el generador de APK (:apkkit)
-        run: gradle :apkkit:test --no-daemon --stacktrace
+      - name: Probar el generador de APK y las reglas de bloqueo
+        run: gradle :apkkit:test :core:testDebugUnitTest --no-daemon --stacktrace
 
       - name: Verificar un APK generado con las herramientas del SDK
         run: |
@@ -37,11 +39,14 @@ jobs:
             echo "=== $f"
             "$BT/aapt2" dump badging "$f" | grep -E "^package:|^application-label:|^launchable-activity" || exit 1
             "$BT/zipalign" -c 4 "$f" && echo "alineacion OK" || exit 1
-            "$BT/apksigner" verify --verbose --min-sdk-version 26 "$f" | head -6 || exit 1
+            "$BT/apksigner" verify --verbose --min-sdk-version 26 "$f"
           done
 
       - name: Compilar APK (debug)
         run: gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Comprobar que el instalador incluye la plantilla
+        run: unzip -t app/build/outputs/apk/debug/app-debug.apk assets/pwa-template.apk
 
       - name: Subir APK
         uses: actions/upload-artifact@v4

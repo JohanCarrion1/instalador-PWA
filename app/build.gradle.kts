@@ -1,3 +1,11 @@
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.FileSystemOperations
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
+import javax.inject.Inject
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -11,8 +19,8 @@ android {
         applicationId = "com.johancarrion.instaladorpwa"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     buildTypes {
@@ -29,4 +37,40 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+}
+
+dependencies {
+    implementation(project(":apkkit"))
+    implementation(project(":core"))
+    implementation("androidx.core:core:1.13.1")
+}
+
+abstract class PreparePwaTemplate : DefaultTask() {
+    @get:InputFile
+    abstract val template: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @get:Inject
+    abstract val files: FileSystemOperations
+
+    @TaskAction
+    fun copyTemplate() {
+        files.sync {
+            from(template)
+            rename { "pwa-template.apk" }
+            into(assets)
+        }
+    }
+}
+
+val templateAssets = tasks.register<PreparePwaTemplate>("preparePwaTemplate") {
+    dependsOn(":pwa:assembleRelease")
+    template.set(project(":pwa").layout.buildDirectory.file("outputs/apk/release/pwa-release.apk"))
+    assets.set(layout.buildDirectory.dir("generated/pwaTemplate"))
+}
+
+androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(templateAssets, PreparePwaTemplate::assets)
 }

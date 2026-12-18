@@ -17,11 +17,14 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
+import android.webkit.ServiceWorkerClient
+import android.webkit.ServiceWorkerController
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -31,6 +34,7 @@ import android.widget.Toast
 import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
+import java.io.ByteArrayInputStream
 
 /**
  * Navegador interno: un WebView con identidad de Chrome, ventanas emergentes dentro de la app
@@ -40,7 +44,8 @@ import androidx.webkit.WebViewFeature
 class WebHost(
     private val activity: Activity,
     private val container: FrameLayout,
-    private val listener: Listener
+    private val listener: Listener,
+    private val contentBlocker: ContentBlocker? = null
 ) {
     interface Listener {
         fun onUrl(url: String) {}
@@ -68,6 +73,12 @@ class WebHost(
         web.webViewClient = Client(popup = false)
         web.webChromeClient = MainChrome()
         container.addView(web, MATCH, MATCH)
+        if (contentBlocker != null) {
+            ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
+                override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? =
+                    blockedResponse(request)
+            })
+        }
     }
 
     // ---------- API pública ----------
@@ -164,7 +175,17 @@ class WebHost(
 
     // ---------- navegación ----------
 
+    private fun blockedResponse(request: WebResourceRequest): WebResourceResponse? {
+        if (request.isForMainFrame || request.url.scheme !in setOf("https", "http")) return null
+        val host = request.url.host ?: return null
+        if (contentBlocker?.blocks(host) != true) return null
+        return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+    }
+
     private inner class Client(private val popup: Boolean) : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+            blockedResponse(request)
+
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val u = request.url
             return when (u.scheme) {

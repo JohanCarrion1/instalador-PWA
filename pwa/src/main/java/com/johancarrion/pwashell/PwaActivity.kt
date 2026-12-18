@@ -3,6 +3,7 @@ package com.johancarrion.pwashell
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -11,6 +12,7 @@ import android.widget.FrameLayout
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.johancarrion.core.ContentBlocker
 import com.johancarrion.core.SeedProtocol
 import com.johancarrion.core.WebHost
 import org.json.JSONObject
@@ -26,6 +28,7 @@ class PwaActivity : Activity(), WebHost.Listener {
     private var barColor = Color.BLACK
     private var seedScript: ScriptHandler? = null
     private var seeding = false
+    private var mimoFallback = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,7 +44,19 @@ class PwaActivity : Activity(), WebHost.Listener {
         window.decorView.systemUiVisibility = flags
 
         val root = FrameLayout(this).apply { setBackgroundColor(barColor) }
-        host = WebHost(this, root, this)
+        val blocker = if (cfg.optBoolean("blockAds")) {
+            val entries = cfg.optJSONArray("filterRules")
+            val rules = if (entries == null) emptyList() else List(entries.length()) { entries.getString(it) }
+            ContentBlocker(rules)
+        } else null
+        host = WebHost(this, root, this, blocker)
+        if (isMimo(startUrl)) {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(host.web, MIMO_LAYOUT, setOf(MIMO_ORIGIN))
+            } else {
+                mimoFallback = true
+            }
+        }
         host.normalSystemUiFlags = flags
         setContentView(root)
 
@@ -87,6 +102,7 @@ class PwaActivity : Activity(), WebHost.Listener {
     }
 
     override fun onPageFinished(url: String) {
+        if (mimoFallback && isMimo(url)) host.web.evaluateJavascript(MIMO_LAYOUT, null)
         if (!seeding) return
         seeding = false
         seedScript?.remove()
@@ -143,5 +159,42 @@ class PwaActivity : Activity(), WebHost.Listener {
     override fun onDestroy() {
         host.destroy()
         super.onDestroy()
+    }
+
+    private fun isMimo(url: String): Boolean = Uri.parse(url).let {
+        it.scheme == "https" && it.host.equals("aistudio.xiaomimimo.com", ignoreCase = true) &&
+            (it.port == -1 || it.port == 443)
+    }
+
+    private companion object {
+        const val MIMO_ORIGIN = "https://aistudio.xiaomimimo.com"
+        val MIMO_LAYOUT = """
+            (() => {
+              if (window !== top || location.origin !== 'https://aistudio.xiaomimimo.com') return;
+              function apply() {
+                if (document.getElementById('mimo-response-layout')) return;
+                const style = document.createElement('style');
+                style.id = 'mimo-response-layout';
+                style.textContent = `
+                  @media (max-width: 650px) {
+                    main :is(.markdown, .prose, [data-message-author-role="assistant"], [data-role="assistant"]) {
+                      inline-size: auto !important;
+                      min-inline-size: 0 !important;
+                      max-inline-size: 100% !important;
+                    }
+                    main :is(.markdown, .prose, [data-message-author-role="assistant"], [data-role="assistant"]) :is(p, li):not(pre *) {
+                      white-space: normal !important;
+                      word-break: normal !important;
+                      overflow-wrap: break-word !important;
+                      text-wrap: wrap !important;
+                    }
+                  }
+                `;
+                (document.head || document.documentElement).appendChild(style);
+              }
+              if (document.head) apply();
+              else document.addEventListener('DOMContentLoaded', apply, { once: true });
+            })()
+        """.trimIndent()
     }
 }
