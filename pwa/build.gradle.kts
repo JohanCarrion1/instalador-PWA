@@ -5,7 +5,7 @@ plugins {
 
 // Se pasan desde el workflow: -PpwaId=pwa.com.ejemplo.app -PpwaVersion=12
 val mimoPreview = providers.gradleProperty("mimoPreview").orNull == "true"
-val pwaId = if (mimoPreview) "pwa.com.xiaomimimo.aistudio.preview"
+val pwaId = if (mimoPreview) "pwa.com.xiaomimimo.aistudio.arion"
     else (findProperty("pwaId") as String?) ?: "pwa.example.app"
 val pwaVersion = providers.gradleProperty("pwaVersion")
     .orElse(providers.gradleProperty("arionVersionCode"))

@@ -32,7 +32,7 @@ Las versiones de prueba etiquetadas como `arion-v*-arm64-pruebas` publican `Ario
 
 [GitHub Actions](https://github.com/JohanCarrion1/instalador-PWA/actions/workflows/build.yml) publica `Arion-arm64` para teléfonos Android con procesador ARM de 64 bits y `Arion-pruebas` para todas las arquitecturas que admite Arion. La clave de esa compilación de pruebas se genera en el runner y puede variar entre ejecuciones.
 
-La misma ejecución publica el artefacto `MiMo-Studio-prueba`, que abre la web oficial de MiMo Studio con un zoom inicial del 90 %. Tanto las apps independientes como los accesos directos aplican el [ajuste de salto de línea de MiMo Studio Web 1.6](https://github.com/JohanCarrion1/xiomi-mimo/blob/eb2b8557a8a46454e3ed296d120ad0294ba664e9/android/res/raw/response_layout.css) a las respuestas del chat. Tiene su propio paquete y se puede instalar junto a la versión publicada de MiMo Studio.
+La misma ejecución publica el artefacto `MiMo-Studio-prueba`, que abre la web oficial de MiMo Studio con un zoom inicial del 90 %. Tanto las apps independientes como los accesos directos aplican el [ajuste de salto de línea de MiMo Studio Web 1.6](https://github.com/JohanCarrion1/xiomi-mimo/blob/eb2b8557a8a46454e3ed296d120ad0294ba664e9/android/res/raw/response_layout.css) a las respuestas del chat. La edición **MiMo Studio Arion** tiene su propio paquete (`pwa.com.xiaomimimo.aistudio.arion`) y se puede instalar junto a las ediciones anteriores. Conserva esta firma para sus siguientes actualizaciones.
 
 Para compilar en local, usa JDK 17, Gradle 9.4.1 y Android SDK 34 y 37.2. Ejecuta `gradle :apkkit:test :core:testDebugUnitTest :app:assembleDebug`.
 
