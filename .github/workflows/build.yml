@@ -29,9 +29,12 @@ jobs:
       - name: Aceptar licencias del SDK (el runner ya trae el SDK)
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
+      - name: Instalar plataforma Android 37.2
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2"'
+
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
+          gradle-version: "9.4.1"
 
       - name: Probar el generador de APK y las reglas de bloqueo
         run: gradle :apkkit:test :core:testDebugUnitTest --no-daemon --stacktrace
@@ -65,7 +68,8 @@ jobs:
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$BT/apksigner" verify --print-certs "$APK"
-          unzip -t "$APK" assets/pwa-template.apk
+          unzip -t "$APK" assets/pwa-template.apk assets/page-tools/manifest.json assets/page-tools/page.js
+          unzip -l "$APK" 'lib/*/libxul.so'
 
       - name: Subir APK
         uses: actions/upload-artifact@v4

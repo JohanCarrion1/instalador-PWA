@@ -15,8 +15,22 @@ internal enum class SearchEngine(val label: String, private val endpoint: String
         Uri.parse(endpoint).buildUpon().appendQueryParameter(parameter, query).build().toString()
 }
 
-internal class BrowserPreferences(context: Context) {
+internal enum class BrowserRenderer(val label: String) { GECKO("GeckoView"), LEGACY("WebView de Android") }
+
+internal class BrowserPreferences(private val context: Context) {
     private val prefs = context.getSharedPreferences("browser-settings", Context.MODE_PRIVATE)
+
+    var renderer: BrowserRenderer
+        get() {
+            val stored = prefs.getString("renderer", null)
+            BrowserRenderer.entries.firstOrNull { it.name == stored }?.let { return it }
+            val selected = if (context.getSharedPreferences("browser-tabs", Context.MODE_PRIVATE).contains("tabs")) {
+                BrowserRenderer.LEGACY
+            } else BrowserRenderer.GECKO
+            renderer = selected
+            return selected
+        }
+        set(value) { prefs.edit().putString("renderer", value.name).apply() }
 
     fun engine(privateMode: Boolean): SearchEngine {
         val selected = prefs.getString(engineKey(privateMode), null)

@@ -8,9 +8,6 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
-tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-    kotlinOptions.jvmTarget = "17"
-}
 
 dependencies {
     api("com.android.tools.build:apksig:8.5.2")
@@ -23,4 +20,10 @@ tasks.test {
     systemProperty("template.dir", project(":pwa").layout.buildDirectory.dir("outputs/apk/release").get().asFile.absolutePath)
     systemProperty("apk.out", layout.buildDirectory.dir("test-out").get().asFile.absolutePath)
     testLogging { events("passed", "failed"); showStandardStreams = true }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }

@@ -39,10 +39,12 @@ import org.json.JSONObject
 import java.util.UUID
 
 open class BrowserActivity : Activity(), WebHost.Listener {
-    private lateinit var host: WebHost
-    private lateinit var pageZoom: PageZoom
+    private lateinit var host: BrowserSurface
     private val siteZoom by lazy { SiteZoom(this) }
     private val prefs by lazy { BrowserPreferences(this) }
+    private val renderer by lazy { prefs.renderer }
+    private val usesGecko get() = renderer == BrowserRenderer.GECKO
+    private val webExtensions by lazy { GeckoExtensions(this, browserSettings, ::newTab, ::openExtensionOptions) }
     private val browserSettings by lazy { BrowserSettings(this) }
     private val tabsPrefs by lazy { getSharedPreferences("browser-tabs", MODE_PRIVATE) }
     private val records by lazy { BrowserRecords(this) }
@@ -68,7 +70,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (privateBrowsing && !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+        if (privateBrowsing && !usesGecko && !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             finish()
             return
         }
@@ -114,12 +116,10 @@ open class BrowserActivity : Activity(), WebHost.Listener {
         if (!privateBrowsing) restoreTabs(savedInstanceState ?: readSavedTabs())
         updateTabCount()
         createHost()
-        val restored = if (privateBrowsing) null
-            else savedInstanceState?.getBundle("browser")?.let { host.web.restoreState(it) }
+        val restored = !privateBrowsing && savedInstanceState?.getBundle("browser")?.let(host::restoreState) == true
         val tab = tabs[selectedTab]
-        if (restored != null) restored.currentItem?.url?.let(::onUrl)
-        if (restored != null && savedInstanceState?.getBoolean("showingHome") == false) showPage()
-        else if (restored == null && tab.url != null && !tab.home) tab.url?.let(::navigate)
+        if (restored && savedInstanceState?.getBoolean("showingHome") == false) showPage()
+        else if (!restored && tab.url != null && !tab.home) tab.url?.let(::navigate)
         else showHome()
         if (savedInstanceState == null) handleIncoming(intent, reuseCurrent = true)
     }
@@ -327,8 +327,8 @@ open class BrowserActivity : Activity(), WebHost.Listener {
         entry("Arion", "Asistente MiMo", "✧") { newTab("https://mimo.mi.com/studio/#/c") }
 
         val shortcuts = if (url == null) emptyList() else listOf(
-            BrowserSettings.Entry("", "Atrás", mark = "←", enabled = host.web.canGoBack()) { host.goBack() },
-            BrowserSettings.Entry("", "Adelante", mark = "→", enabled = host.web.canGoForward()) { host.web.goForward() },
+            BrowserSettings.Entry("", "Atrás", mark = "←", enabled = host.canGoBack) { host.goBack() },
+            BrowserSettings.Entry("", "Adelante", mark = "→", enabled = host.canGoForward) { host.goForward() },
             BrowserSettings.Entry("", "Compartir página", mark = "↗") { sharePage(url) },
             BrowserSettings.Entry("", "Recargar", mark = "↻") { host.reload() }
         )
@@ -353,15 +353,17 @@ open class BrowserActivity : Activity(), WebHost.Listener {
 
     private fun createHost() {
         val rules = getSharedPreferences("content-filters", MODE_PRIVATE).getStringSet("rules", emptySet()).orEmpty()
-        val blocker = if (privateBrowsing) null else ContentBlocker(rules.toSet())
-        host = WebHost(this, page, this, contentBlocker = blocker, profileName = profileName)
+        host = if (usesGecko) {
+            GeckoSurface(this, page, this, privateBrowsing)
+        } else {
+            val blocker = if (privateBrowsing) null else ContentBlocker(rules.toSet())
+            WebViewSurface(this, page, this, blocker, profileName).apply {
+                configurePinchZoom({ currentUrl }, ::zoomLevel, ::saveZoom)
+            }
+        }
         host.blockingEnabled = blockingEnabled
         applyBrowserOptions()
-        pageZoom = PageZoom(host.web)
-        host.web.setBackgroundColor(0xFF0B0E1D.toInt())
-        host.web.settings.useWideViewPort = true
         host.setDesktopSite(desktopSite)
-        enablePagePinchZoom(host.web, { currentUrl }, ::zoomLevel, pageZoom::apply, ::saveZoom)
     }
 
     private fun zoomLevel(url: String): Int =
@@ -375,7 +377,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
     private fun showTabs() {
         val entries = tabs.mapIndexed { index, tab ->
             val url = if (index == selectedTab) currentUrl else tab.url
-            val title = if (index == selectedTab) host.web.title else tab.title
+            val title = if (index == selectedTab) host.title else tab.title
             val name = title?.takeIf { !url.isNullOrEmpty() && it.isNotBlank() } ?: url ?: "Nueva pestaña"
             val domain = url?.let { Uri.parse(it).host }.orEmpty()
             BrowserSettings.Entry(tab.group ?: "Sin grupo", name, domain, selected = index == selectedTab) {
@@ -441,7 +443,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
 
     private fun closeCurrentTab() {
         if (!privateBrowsing) currentUrl?.let {
-            records.remember(ListName.CLOSED, BrowserRecords.Page(it, host.web.title.orEmpty()))
+            records.remember(ListName.CLOSED, BrowserRecords.Page(it, host.title.orEmpty()))
         }
         tabs.removeAt(selectedTab)
         if (tabs.isEmpty()) tabs.add(BrowserTab())
@@ -451,10 +453,10 @@ open class BrowserActivity : Activity(), WebHost.Listener {
     private fun saveActiveTab() {
         val tab = tabs[selectedTab]
         tab.url = currentUrl
-        tab.title = host.web.title
+        tab.title = host.title
         tab.home = showingHome
         tab.desktop = desktopSite
-        tab.history = Bundle().apply { host.web.saveState(this) }
+        tab.history = Bundle().apply { host.saveState(this) }
     }
 
     private fun activateTab(index: Int) {
@@ -466,10 +468,10 @@ open class BrowserActivity : Activity(), WebHost.Listener {
         desktopSite = tab.desktop
         progressBar.visibility = View.GONE
         createHost()
-        val restored = tab.history?.let { host.web.restoreState(it) }
+        val restored = tab.history?.let(host::restoreState) == true
         tab.history = null
         if (tab.home) showHome(remember = false)
-        else if (restored != null) showPage()
+        else if (restored) showPage()
         else if (tab.url != null) tab.url?.let(::navigate)
         else showHome(remember = false)
     }
@@ -495,7 +497,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
     }
 
     private fun openIncognito() {
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+        if (usesGecko || WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             startActivity(Intent(this, IncognitoActivity::class.java))
         } else {
             Toast.makeText(this, "Actualiza Android System WebView para abrir incógnito", Toast.LENGTH_LONG).show()
@@ -504,7 +506,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
 
     private fun toggleFavorite(url: String, saved: Boolean) {
         if (saved) records.remove(ListName.FAVORITES, url)
-        else records.remember(ListName.FAVORITES, BrowserRecords.Page(url, host.web.title.orEmpty()))
+        else records.remember(ListName.FAVORITES, BrowserRecords.Page(url, host.title.orEmpty()))
         Toast.makeText(this, if (saved) "Favorito eliminado" else "Guardado en favoritos", Toast.LENGTH_SHORT).show()
     }
 
@@ -545,14 +547,13 @@ open class BrowserActivity : Activity(), WebHost.Listener {
     }
 
     private fun showReader() {
-        host.web.evaluateJavascript(
-            "(document.querySelector('article, main, [role=main]') || document.body)?.innerText?.slice(0, 120000)"
-        ) { encoded ->
-            if (isFinishing || isDestroyed) return@evaluateJavascript
-            val text = runCatching { JSONArray("[$encoded]").optString(0) }.getOrDefault("").trim()
-            if (text.isBlank() || text == "null") {
+        val document = host
+        document.readText { result ->
+            if (isFinishing || isDestroyed || document !== host) return@readText
+            val text = result.orEmpty().trim()
+            if (text.isBlank()) {
                 Toast.makeText(this, "Esta página no tiene texto disponible", Toast.LENGTH_SHORT).show()
-                return@evaluateJavascript
+                return@readText
             }
             val content = TextView(this).apply {
                 this.text = text
@@ -567,19 +568,14 @@ open class BrowserActivity : Activity(), WebHost.Listener {
     }
 
     private fun confirmClearSite(url: String) {
-        val uri = Uri.parse(url)
-        val origin = "${uri.scheme}://${uri.encodedAuthority}"
         AlertDialog.Builder(this).setTitle("Borrar almacenamiento del sitio")
             .setMessage("Se vaciará el almacenamiento de esta página en Arion.")
             .setPositiveButton("Borrar") { _, _ ->
                 if (currentUrl != url) return@setPositiveButton
-                host.deleteOrigin(origin)
-                host.web.evaluateJavascript(
-                    "void (async () => {" +
-                        "try { localStorage.clear(); sessionStorage.clear(); } catch (_) {}" +
-                        "try { for (const key of await caches.keys()) await caches.delete(key); } catch (_) {}" +
-                        "})()"
-                ) { Toast.makeText(this, "Almacenamiento borrado", Toast.LENGTH_SHORT).show() }
+                host.clearSite(url) { cleared ->
+                    if (cleared) host.reload()
+                    Toast.makeText(this, if (cleared) "Almacenamiento borrado" else "No se pudo borrar", Toast.LENGTH_SHORT).show()
+                }
             }
             .setNegativeButton("Cancelar", null).show()
     }
@@ -603,7 +599,10 @@ open class BrowserActivity : Activity(), WebHost.Listener {
                 home.showProtection(blockingEnabled, blockedRequests)
                 if (!showingHome && currentUrl != null) host.reload()
             }
-            .setNeutralButton("Listas") { _, _ -> openInstaller(null) }
+            .apply {
+                if (usesGecko && !privateBrowsing) setNeutralButton("Extensiones") { _, _ -> webExtensions.show() }
+                else if (!privateBrowsing) setNeutralButton("Listas") { _, _ -> openInstaller(null) }
+            }
             .setNegativeButton("Cerrar", null).show()
     }
 
@@ -633,6 +632,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
             BrowserSettings.Entry("Herramientas", "Extensiones", "Filtros, ventanas emergentes, modo oscuro y lectura") { showExtensions() }
         )
         if (!privateBrowsing) {
+            entries += BrowserSettings.Entry("Navegación", "Motor de navegación", renderer.label) { chooseRenderer() }
             entries += BrowserSettings.Entry("Privacidad y sitios", "Cookies de terceros",
                 "Algunos sitios las necesitan para iniciar sesión", checked = prefs.thirdPartyCookies) {
                 prefs.thirdPartyCookies = !prefs.thirdPartyCookies
@@ -643,6 +643,18 @@ open class BrowserActivity : Activity(), WebHost.Listener {
                 "Instala webs con sesión compartida o aislada") { openInstaller(null) }
         }
         browserSettings.show("Configuración", entries, searchable = true)
+    }
+
+    private fun chooseRenderer() {
+        browserSettings.show("Motor de navegación", BrowserRenderer.entries.map { option ->
+            val detail = if (option == BrowserRenderer.GECKO) "Motor de Firefox con WebExtensions"
+                else "Perfil original de Arion y sus sesiones"
+            BrowserSettings.Entry("", option.label, detail, selected = option == renderer) {
+                if (option == renderer) return@Entry
+                prefs.renderer = option
+                recreate()
+            }
+        }, subtitle = "Cada motor mantiene sus propias sesiones.")
     }
 
     private fun chooseEngine(privateMode: Boolean) {
@@ -660,7 +672,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
     }
 
     private fun showExtensions() {
-        val darkSupported = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
+        val darkSupported = usesGecko || WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
         val hasPage = !showingHome && currentUrl != null
         val items = mutableListOf(
             BrowserSettings.Entry("Privacidad", "Bloquear ventanas emergentes",
@@ -686,15 +698,31 @@ open class BrowserActivity : Activity(), WebHost.Listener {
         if (!privateBrowsing) {
             items.add(0, BrowserSettings.Entry("Privacidad", "Bloqueo de anuncios y rastreadores",
                 "Contador y control de protección", checked = blockingEnabled) { showProtection() })
-            items.add(1, BrowserSettings.Entry("Privacidad", "Listas de bloqueo",
+            if (!usesGecko) items.add(1, BrowserSettings.Entry("Privacidad", "Listas de bloqueo",
                 "Importa reglas y administra excepciones") { openInstaller(null) })
         }
-        browserSettings.show("Extensiones integradas", items)
+        if (!privateBrowsing && usesGecko) {
+            items.add(0, BrowserSettings.Entry("WebExtensions", "Gestionar extensiones de Firefox",
+                "Instalar, activar, desactivar o quitar extensiones firmadas") { webExtensions.show() })
+        }
+        browserSettings.show("Extensiones", items)
     }
 
     private fun reloadWithOptions() {
         applyBrowserOptions()
         if (!showingHome) host.reload()
+    }
+
+    private fun openExtensionOptions(url: String) {
+        if (!usesGecko || Uri.parse(url).scheme != "moz-extension") return
+        if (tabs.size < 12) {
+            saveActiveTab()
+            tabs.add(BrowserTab())
+            activateTab(tabs.lastIndex)
+        }
+        currentUrl = null
+        showPage()
+        host.load(url)
     }
 
     private fun openInSystemBrowser(url: String) {
@@ -730,7 +758,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
             .setSingleChoiceItems(labels, levels.indexOf(selected)) { dialog, index ->
                 val percent = levels[index]
                 saveZoom(url, percent)
-                pageZoom.apply(url, percent)
+                host.zoom(url, percent)
                 dialog.dismiss()
             }
             .setNegativeButton("Cancelar", null)
@@ -747,9 +775,9 @@ open class BrowserActivity : Activity(), WebHost.Listener {
         fun find(forward: Boolean) {
             val query = input.text.toString().trim()
             if (query.isEmpty()) return
-            if (query == lastQuery) host.web.findNext(forward) else {
+            if (query == lastQuery) host.find(null, forward) else {
                 lastQuery = query
-                host.web.findAllAsync(query)
+                host.find(query, forward)
             }
             getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
         }
@@ -769,7 +797,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
             dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener { find(false) }
             dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener { find(true) }
         }
-        dialog.setOnDismissListener { host.web.clearMatches() }
+        dialog.setOnDismissListener { host.clearMatches() }
         dialog.show()
     }
 
@@ -788,7 +816,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
     }
 
     private fun openFromHome(url: String) {
-        if (currentUrl == url && host.web.url == url) showPage() else navigate(url)
+        if (currentUrl == url && host.url == url) showPage() else navigate(url)
     }
 
     private fun showPage() {
@@ -799,11 +827,11 @@ open class BrowserActivity : Activity(), WebHost.Listener {
         installButton.isEnabled = currentUrl != null
         address.setText(currentUrl)
         hideKeyboard()
-        host.web.requestFocus()
+        host.view.requestFocus()
     }
 
     private fun showHome(remember: Boolean = true) {
-        if (remember && !showingHome) host.web.url?.let(::rememberPage)
+        if (remember && !showingHome) host.url?.let(::rememberPage)
         showingHome = true
         hideKeyboard()
         page.visibility = View.GONE
@@ -852,13 +880,13 @@ open class BrowserActivity : Activity(), WebHost.Listener {
     }
 
     override fun onPageFinished(url: String) {
-        pageZoom.apply(url, zoomLevel(url))
+        host.zoom(url, zoomLevel(url))
         rememberPage(url)
     }
 
     private fun rememberPage(url: String) {
         if (privateBrowsing || !isWebUrl(url)) return
-        val title = host.web.title?.trim()?.take(160)
+        val title = host.title?.trim()?.take(160)
         records.remember(ListName.HISTORY, BrowserRecords.Page(url, title.orEmpty()))
         recentPage.edit().putString("url", url).putString("title", title).apply()
         if (showingHome) {
@@ -947,7 +975,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
 
     override fun onPause() {
         if (::host.isInitialized) {
-            if (!showingHome) host.web.url?.let(::rememberPage)
+            if (!showingHome) host.url?.let(::rememberPage)
             if (!privateBrowsing) saveTabsToDisk()
             host.onPause()
         }
@@ -966,7 +994,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
     override fun onDestroy() {
         if (::host.isInitialized) {
             host.destroy()
-            profileName?.let { runCatching { ProfileStore.getInstance().deleteProfile(it) } }
+            if (!usesGecko) profileName?.let { runCatching { ProfileStore.getInstance().deleteProfile(it) } }
         }
         super.onDestroy()
     }

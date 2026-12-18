@@ -16,6 +16,12 @@ En **Configuración** puedes escoger Brave Search, Google, DuckDuckGo, Qwant, Bi
 
 Desde la barra inferior puedes ir a **Inicio**, favoritos, búsqueda, pestañas y el menú **⋮**. En **Inicio** puedes alternar los accesos rápidos entre favoritos y sitios recientes. El menú reúne las herramientas del navegador, incluidas las pestañas de incógnito con un perfil separado cuando Android System WebView lo admite.
 
+## GeckoView y extensiones
+
+Las instalaciones nuevas abren las webs con GeckoView. En **Configuración → Motor de navegación** puedes cambiar entre GeckoView y WebView de Android. Las instalaciones existentes conservan su motor al actualizar. Cada motor tiene su perfil y sus propias cookies. Las PWA con sesión compartida abren con el motor elegido en Arion. Las PWA en modo aislado siguen usando su propio WebView.
+
+En **⋮ → Extensiones** puedes instalar complementos firmados de Mozilla, activarlos, desactivarlos, quitarlos y elegir si pueden ejecutarse en incógnito. GeckoView usa su protección contra rastreadores y sus extensiones. Las listas de dominios del instalador se aplican al modo WebView y a las PWA aisladas.
+
 ## Bloqueo de anuncios
 
 La app usa un filtro integrado de dominios. En **Listas de bloqueo** puedes importar un archivo hosts, una lista de dominios o reglas sin modificadores como `||anuncios.example.org^`. Las excepciones se escriben como `@@||dominio.example.org^`. Para aplicar cambios en una app ya instalada, vuelve a generarla con la misma URL.
@@ -26,7 +32,7 @@ La app usa un filtro integrado de dominios. En **Listas de bloqueo** puedes impo
 
 La misma ejecución publica el artefacto `MiMo-Studio-prueba`, que abre la web oficial de MiMo Studio. Tanto las apps independientes como los accesos directos aplican el [ajuste de salto de línea de MiMo Studio Web 1.6](https://github.com/JohanCarrion1/xiomi-mimo/blob/eb2b8557a8a46454e3ed296d120ad0294ba664e9/android/res/raw/response_layout.css) a las respuestas del chat. Tiene su propio paquete y se puede instalar junto a la versión publicada de MiMo Studio.
 
-Para compilar en local, usa JDK 17, Gradle 8.9 y Android SDK 34. Ejecuta `gradle :apkkit:test :core:testDebugUnitTest :app:assembleDebug`.
+Para compilar en local, usa JDK 17, Gradle 9.4.1 y Android SDK 34 y 37.2. Ejecuta `gradle :apkkit:test :core:testDebugUnitTest :app:assembleDebug`.
 
 Las apps usan Android WebView. La compatibilidad con notificaciones push, cámara, micrófono e inicio de sesión depende del sitio y del WebView del dispositivo.
 

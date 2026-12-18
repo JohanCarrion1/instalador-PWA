@@ -18,12 +18,12 @@ import com.johancarrion.core.ContentBlocker
 import com.johancarrion.core.PageZoom
 import com.johancarrion.core.WebHost
 
-/** Una tarea web con el mismo perfil de WebView que las pestañas normales de Arion. */
+/** Una tarea web con el mismo perfil de navegación que las pestañas normales de Arion. */
 class PwaActivity : Activity(), WebHost.Listener {
-    private lateinit var host: WebHost
+    private lateinit var host: BrowserSurface
     private lateinit var startUrl: String
-    private lateinit var pageZoom: PageZoom
     private lateinit var titleView: TextView
+    private val renderer by lazy { BrowserPreferences(this).renderer }
     private val siteZoom by lazy { SiteZoom(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,20 +73,19 @@ class PwaActivity : Activity(), WebHost.Listener {
         setContentView(root)
 
         val rules = getSharedPreferences("content-filters", MODE_PRIVATE).getStringSet("rules", emptySet()).orEmpty()
-        host = WebHost(this, viewport, this, ContentBlocker(rules.toSet()))
+        host = if (renderer == BrowserRenderer.GECKO) GeckoSurface(this, viewport, this, privateMode = false)
+            else WebViewSurface(this, viewport, this, ContentBlocker(rules.toSet()))
         host.blockingEnabled = if (intent.action == ArionLinks.OPEN_WEB_APP) linked?.blockAds == true
             else getSharedPreferences("browser-protection", MODE_PRIVATE).getBoolean("enabled", true)
         val prefs = BrowserPreferences(this)
         host.setPageOptions(prefs.darkPages, prefs.blockPopups, prefs.thirdPartyCookies)
-        host.web.settings.useWideViewPort = true
-        pageZoom = PageZoom(host.web)
-        if (savedInstanceState == null || host.web.restoreState(savedInstanceState) == null) host.load(url)
+        if (savedInstanceState == null || !host.restoreState(savedInstanceState)) host.load(url)
     }
 
     private fun showMenu(anchor: View) {
         PopupMenu(this, anchor).apply {
             menu.add("Abrir en Arion").setOnMenuItemClickListener {
-                val current = host.web.url?.takeIf { isWebUrl(Uri.parse(it)) } ?: startUrl
+                val current = host.url?.takeIf { isWebUrl(Uri.parse(it)) } ?: startUrl
                 startActivity(ArionLinks.browser(current))
                 true
             }
@@ -105,12 +104,12 @@ class PwaActivity : Activity(), WebHost.Listener {
         val fallback = if (PageZoom.siteHost(url) == PageZoom.siteHost(startUrl)) {
             intent.getIntExtra(PageZoom.EXTRA, PageZoom.DEFAULT)
         } else PageZoom.DEFAULT
-        pageZoom.apply(url, saved ?: fallback)
+        host.zoom(url, saved ?: fallback)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        if (::host.isInitialized) host.web.saveState(outState)
+        if (::host.isInitialized) host.saveState(outState)
     }
 
     @Deprecated("Deprecated in Android")
@@ -139,10 +138,14 @@ class PwaActivity : Activity(), WebHost.Listener {
     override fun onResume() {
         super.onResume()
         if (::host.isInitialized) {
-            host.onResume()
             val prefs = BrowserPreferences(this)
+            if (prefs.renderer != renderer) {
+                recreate()
+                return
+            }
+            host.onResume()
             host.setPageOptions(prefs.darkPages, prefs.blockPopups, prefs.thirdPartyCookies)
-            host.web.url?.let(::onPageFinished)
+            host.url?.let(::onPageFinished)
         }
     }
 

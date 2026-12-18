@@ -13,14 +13,18 @@ plugins {
 
 android {
     namespace = "com.johancarrion.instaladorpwa"
-    compileSdk = 34
+    compileSdkVersion("android-37.2")
 
     defaultConfig {
         applicationId = "com.johancarrion.instaladorpwa"
         minSdk = 26
         targetSdk = 34
         versionCode = providers.gradleProperty("arionVersionCode").map { it.toInt() }.getOrElse(2)
-        versionName = "1.3"
+        versionName = "1.4"
+    }
+
+    packaging {
+        jniLibs.useLegacyPackaging = true
     }
 
     buildTypes {
@@ -34,13 +38,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 }
 
 dependencies {
     implementation(project(":apkkit"))
+    implementation("org.mozilla.geckoview:geckoview:162.0.20261214154921")
     implementation(project(":core"))
     implementation("androidx.core:core:1.13.1")
 }
@@ -73,4 +75,10 @@ val templateAssets = tasks.register<PreparePwaTemplate>("preparePwaTemplate") {
 
 androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(templateAssets, PreparePwaTemplate::assets)
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
