@@ -39,9 +39,10 @@ jobs:
 
       - name: Compilar MiMo Studio de prueba y para firma
         if: github.ref_type != 'tag'
-        run: >
-          gradle :pwa:assembleDebug :pwa:assembleRelease -PmimoPreview=true
-          "-PpwaVersion=$((GITHUB_RUN_NUMBER + 2))" --no-daemon --stacktrace
+        run: |
+          gradle :pwa:assembleDebug :pwa:assembleRelease -PmimoPreview=true \
+            "-PpwaVersion=$((GITHUB_RUN_NUMBER + 2))" --no-daemon --stacktrace
+          mv pwa/build/outputs/apk/release/pwa-release-unsigned.apk "$RUNNER_TEMP/MiMo-Studio-unsigned.apk"
 
       - name: Subir MiMo Studio de prueba
         if: github.ref_type != 'tag'
@@ -56,7 +57,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: MiMo-Studio-sin-firma
-          path: pwa/build/outputs/apk/release/pwa-release-unsigned.apk
+          path: ${{ runner.temp }}/MiMo-Studio-unsigned.apk
           if-no-files-found: error
 
       - name: Probar el generador de APK y las reglas de bloqueo
