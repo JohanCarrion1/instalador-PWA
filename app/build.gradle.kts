@@ -20,7 +20,7 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = providers.gradleProperty("arionVersionCode").map { it.toInt() }.getOrElse(2)
-        versionName = "1.1"
+        versionName = "1.2"
     }
 
     buildTypes {

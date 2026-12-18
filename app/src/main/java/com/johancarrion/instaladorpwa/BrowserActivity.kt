@@ -13,7 +13,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.util.Patterns
 import android.view.Gravity
 import android.view.View
@@ -56,6 +58,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
     private val protectionPreferences by lazy { getSharedPreferences("browser-protection", MODE_PRIVATE) }
     private var blockingEnabled = true
     private lateinit var address: EditText
+    private lateinit var suggestions: LinearLayout
     private lateinit var tabsLabel: TextView
     private lateinit var installButton: Button
     private lateinit var progressBar: ProgressBar
@@ -93,10 +96,18 @@ open class BrowserActivity : Activity(), WebHost.Listener {
         val viewport = FrameLayout(this).apply {
             addView(page, FrameLayout.LayoutParams(-1, -1))
             addView(home, FrameLayout.LayoutParams(-1, -1))
+            suggestions = LinearLayout(this@BrowserActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(0xFF202440.toInt())
+                elevation = dp(8).toFloat()
+                visibility = View.GONE
+            }
+            addView(suggestions, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         }
         root.addView(viewport, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(bottomBar())
         setContentView(root)
+        bindAddressSuggestions()
 
         if (!privateBrowsing) restoreTabs(savedInstanceState ?: readSavedTabs())
         updateTabCount()
@@ -172,6 +183,58 @@ open class BrowserActivity : Activity(), WebHost.Listener {
             }
         addView(installButton, LinearLayout.LayoutParams(-2, dp(48)))
 
+    }
+
+    private fun bindAddressSuggestions() {
+        address.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun afterTextChanged(s: Editable?) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                showAddressSuggestions()
+            }
+        })
+        address.setOnFocusChangeListener { _, _ -> showAddressSuggestions() }
+    }
+
+    private fun showAddressSuggestions() {
+        suggestions.removeAllViews()
+        val query = address.text.toString().trim()
+        if (!address.hasFocus() || query.length < 2 || query == currentUrl) {
+            suggestions.visibility = View.GONE
+            return
+        }
+        if (!isWebUrl(query) && !Patterns.WEB_URL.matcher(query).matches()) {
+            val engine = prefs.engine(privateBrowsing)
+            suggestion("Buscar con ${engine.label}", query) { navigate(engine.search(query)) }
+        }
+        if (!privateBrowsing) {
+            val saved = records.list(ListName.FAVORITES) + records.list(ListName.HISTORY)
+            saved.asSequence().distinctBy { it.url }
+                .filter { it.label.contains(query, ignoreCase = true) || it.url.contains(query, ignoreCase = true) }
+                .take(4)
+                .forEach { result -> suggestion(result.label, result.url) { navigate(result.url) } }
+        }
+        suggestions.visibility = if (suggestions.childCount == 0) View.GONE else View.VISIBLE
+    }
+
+    private fun suggestion(title: String, detail: String, action: () -> Unit) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(7), dp(18), dp(7))
+            minimumHeight = dp(52)
+            isFocusable = true
+            setOnClickListener { action() }
+        }
+        listOf(title, detail).forEachIndexed { index, value ->
+            row.addView(TextView(this).apply {
+                text = value
+                textSize = if (index == 0) 15f else 12f
+                setTextColor(if (index == 0) 0xFFF5F4FF.toInt() else 0xFFC1C5DA.toInt())
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+        }
+        suggestions.addView(row, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun bottomBar() = LinearLayout(this).apply {
@@ -775,6 +838,11 @@ open class BrowserActivity : Activity(), WebHost.Listener {
 
     @Deprecated("Deprecated in Android")
     override fun onBackPressed() {
+        if (suggestions.visibility == View.VISIBLE) {
+            hideKeyboard()
+            address.clearFocus()
+            return
+        }
         if (showingHome) super.onBackPressed()
         else if (!host.goBack()) showHome()
     }

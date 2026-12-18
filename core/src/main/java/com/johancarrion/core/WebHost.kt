@@ -30,6 +30,7 @@ import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.webkit.UserAgentMetadata
@@ -57,8 +58,6 @@ class WebHost(
         fun onBlockedRequest() {}
         /** La página principal terminó de cargar. */
         fun onPageFinished(url: String) {}
-        /** Cada host que la página principal (o un popup) carga; sirve para exportar la sesión. */
-        fun onResourceHost(host: String) {}
     }
 
     val web: WebView = WebView(activity)
@@ -72,7 +71,8 @@ class WebHost(
     private var darkPages = false
     private var blockPopups = true
     private var thirdPartyCookies = true
-    private val popups = ArrayList<FrameLayout>()
+    private data class Popup(val frame: LinearLayout, val web: WebView)
+    private val popups = ArrayList<Popup>()
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var customView: View? = null
     private var customCallback: WebChromeClient.CustomViewCallback? = null
@@ -102,7 +102,7 @@ class WebHost(
         this.blockPopups = blockPopups
         this.thirdPartyCookies = thirdPartyCookies
         applyPageOptions(web)
-        popups.forEach { applyPageOptions(popupOf(it)) }
+        popups.forEach { applyPageOptions(it.web) }
     }
 
     private fun applyPageOptions(view: WebView) {
@@ -140,7 +140,7 @@ class WebHost(
             return true
         }
         popups.lastOrNull()?.let {
-            val p = popupOf(it)
+            val p = it.web
             if (p.canGoBack()) p.goBack() else closePopup(p)
             return true
         }
@@ -161,7 +161,7 @@ class WebHost(
     fun destroy() {
         exitFullscreen()
         if (contentBlocker != null) ServiceWorkerController.getInstance().setServiceWorkerClient(null)
-        popups.toList().forEach { closePopup(popupOf(it)) }
+        popups.toList().forEach { closePopup(it.web) }
         container.removeView(web)
         web.destroy()
     }
@@ -235,7 +235,7 @@ class WebHost(
         return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
     }
 
-    private inner class Client(private val popup: Boolean) : WebViewClient() {
+    private inner class Client(private val popup: Boolean, private val originLabel: TextView? = null) : WebViewClient() {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
             blockedResponse(request)
 
@@ -264,11 +264,14 @@ class WebHost(
         }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-            if (!popup && url != null) listener.onUrl(url)
+            if (url == null) return
+            if (!popup) listener.onUrl(url)
+            else showPopupOrigin(url)
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
             cookies().flush()
+            if (popup && url != null) showPopupOrigin(url)
             if (!popup) {
                 mimoResponseLayout.apply(url)
                 if (url != null) {
@@ -286,8 +289,12 @@ class WebHost(
             }
         }
 
-        override fun onLoadResource(view: WebView, url: String?) {
-            Uri.parse(url ?: return).host?.let(listener::onResourceHost)
+        private fun showPopupOrigin(url: String) {
+            val uri = Uri.parse(url)
+            originLabel?.text = uri.host?.let { host ->
+                val port = if (uri.port == -1) "" else ":${uri.port}"
+                "${uri.scheme}://$host$port"
+            } ?: "Ventana del sitio"
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -313,27 +320,40 @@ class WebHost(
             val popup = WebView(activity)
             profileName?.let { WebViewCompat.setProfile(popup, it) }
             configure(popup)
-            popup.webViewClient = Client(popup = true)
+            val origin = TextView(activity).apply {
+                text = "Ventana del sitio"
+                setTextColor(Color.WHITE)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), 0, dp(8), 0)
+            }
+            popup.webViewClient = Client(popup = true, originLabel = origin)
             popup.webChromeClient = object : WebChromeClient() {
                 override fun onCloseWindow(window: WebView) = closePopup(window)
             }
 
-            val frame = FrameLayout(activity).apply { setBackgroundColor(Color.WHITE) }
-            frame.addView(popup, MATCH, MATCH)
-            val close = TextView(activity).apply {
-                text = "✕"
-                textSize = 18f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                setBackgroundColor(0xCC000000.toInt())
-                setOnClickListener { closePopup(popup) }
+            val frame = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Color.WHITE)
+                addView(LinearLayout(activity).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setBackgroundColor(0xFF202440.toInt())
+                    addView(origin, LinearLayout.LayoutParams(0, MATCH, 1f))
+                    addView(TextView(activity).apply {
+                        text = "✕"
+                        textSize = 18f
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                        contentDescription = "Cerrar ventana del sitio"
+                        isFocusable = true
+                        setOnClickListener { closePopup(popup) }
+                    }, LinearLayout.LayoutParams(dp(48), MATCH))
+                }, LinearLayout.LayoutParams(MATCH, dp(48)))
+                addView(popup, LinearLayout.LayoutParams(MATCH, 0, 1f))
             }
-            frame.addView(close, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP or Gravity.END).apply {
-                topMargin = dp(8)
-                marginEnd = dp(8)
-            })
             container.addView(frame, MATCH, MATCH)
-            popups.add(frame)
+            popups.add(Popup(frame, popup))
 
             val transport = resultMsg.obj as WebView.WebViewTransport
             transport.webView = popup
@@ -404,13 +424,11 @@ class WebHost(
 
     // ---------- popups ----------
 
-    private fun popupOf(frame: FrameLayout): WebView = frame.getChildAt(0) as WebView
-
     private fun closePopup(w: WebView) {
-        val frame = popups.firstOrNull { popupOf(it) === w } ?: return
-        popups.remove(frame)
-        container.removeView(frame)
-        frame.removeAllViews()
+        val popup = popups.firstOrNull { it.web === w } ?: return
+        popups.remove(popup)
+        container.removeView(popup.frame)
+        popup.frame.removeAllViews()
         w.stopLoading()
         w.destroy()
         cookies().flush()
