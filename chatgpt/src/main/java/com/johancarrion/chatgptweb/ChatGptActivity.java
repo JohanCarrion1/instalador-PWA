@@ -70,16 +70,19 @@ public final class ChatGptActivity extends Activity {
         Intent web = new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/"))
                 .addCategory(Intent.CATEGORY_BROWSABLE);
         PackageManager manager = getPackageManager();
+        int flags = PackageManager.MATCH_DEFAULT_ONLY | PackageManager.GET_RESOLVED_FILTER;
         Set<String> handlers = new LinkedHashSet<>();
-        ResolveInfo preferred = manager.resolveActivity(web, PackageManager.MATCH_DEFAULT_ONLY);
-        if (preferred != null && preferred.handleAllWebDataURI) {
-            handlers.add(preferred.activityInfo.packageName);
-        }
-        for (ResolveInfo candidate : manager.queryIntentActivities(web, PackageManager.MATCH_DEFAULT_ONLY)) {
-            if (candidate.handleAllWebDataURI) {
+        for (ResolveInfo candidate : manager.queryIntentActivities(web, flags)) {
+            if (candidate.filter != null && candidate.filter.countDataAuthorities() == 0) {
                 handlers.add(candidate.activityInfo.packageName);
             }
         }
-        return handlers;
+
+        ResolveInfo preferred = manager.resolveActivity(web, PackageManager.MATCH_DEFAULT_ONLY);
+        if (preferred == null || !handlers.remove(preferred.activityInfo.packageName)) return handlers;
+        Set<String> ordered = new LinkedHashSet<>();
+        ordered.add(preferred.activityInfo.packageName);
+        ordered.addAll(handlers);
+        return ordered;
     }
 }
