@@ -12,6 +12,7 @@ import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.johancarrion.core.ContentBlocker
+import com.johancarrion.core.PageZoom
 import com.johancarrion.core.SeedProtocol
 import com.johancarrion.core.WebHost
 import org.json.JSONObject
@@ -23,6 +24,8 @@ import org.json.JSONObject
  */
 class PwaActivity : Activity(), WebHost.Listener {
     private lateinit var host: WebHost
+    private lateinit var pageZoom: PageZoom
+    private var inheritedZoom = PageZoom.DEFAULT
     private lateinit var startUrl: String
     private var barColor = Color.BLACK
     private var seedScript: ScriptHandler? = null
@@ -32,6 +35,7 @@ class PwaActivity : Activity(), WebHost.Listener {
         super.onCreate(savedInstanceState)
         val cfg = JSONObject(assets.open("pwa.json").bufferedReader().use { it.readText() })
         startUrl = cfg.getString("url")
+        inheritedZoom = PageZoom.limit(cfg.optInt(PageZoom.CONFIG_KEY, PageZoom.DEFAULT))
         barColor = runCatching { Color.parseColor(cfg.optString("theme", "#202124")) }.getOrDefault(Color.parseColor("#202124"))
         barColor = barColor or 0xFF000000.toInt()
 
@@ -48,6 +52,8 @@ class PwaActivity : Activity(), WebHost.Listener {
             ContentBlocker(rules)
         } else null
         host = WebHost(this, root, this, blocker)
+        pageZoom = PageZoom(host.web)
+        if (cfg.has(PageZoom.CONFIG_KEY)) host.web.settings.useWideViewPort = true
         host.normalSystemUiFlags = flags
         setContentView(root)
 
@@ -93,6 +99,7 @@ class PwaActivity : Activity(), WebHost.Listener {
     }
 
     override fun onPageFinished(url: String) {
+        if (PageZoom.siteHost(url) == PageZoom.siteHost(startUrl)) pageZoom.apply(url, inheritedZoom)
         if (!seeding) return
         seeding = false
         seedScript?.remove()

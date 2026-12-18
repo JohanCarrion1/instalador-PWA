@@ -21,6 +21,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import com.johancarrion.core.MimoResponseLayout
+import com.johancarrion.core.PageZoom
 
 /** Abre una PWA a pantalla completa, sin barra de direcciones. Cada URL tiene su propia tarea. */
 class PwaActivity : Activity() {
@@ -79,9 +80,18 @@ class PwaActivity : Activity() {
         web.setDownloadListener { downloadUrl, _, _, _, _ -> openExternal(Uri.parse(downloadUrl)) }
 
         val mimoResponseLayout = MimoResponseLayout(web)
+        val pageZoom = PageZoom(web)
+        val siteZoom = SiteZoom(this)
+        val startHost = PageZoom.siteHost(startUrl)
+        val hasInheritedZoom = intent.hasExtra(PageZoom.EXTRA)
+        if (hasInheritedZoom) web.settings.useWideViewPort = true
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String?) {
                 mimoResponseLayout.apply(url)
+                if (url != null && PageZoom.siteHost(url) == startHost) {
+                    val percent = intent.getIntExtra(PageZoom.EXTRA, siteZoom.level(url))
+                    pageZoom.apply(url, percent)
+                }
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {

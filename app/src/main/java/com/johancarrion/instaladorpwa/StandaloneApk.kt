@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import com.johancarrion.apkkit.ApkBuilder
 import com.johancarrion.apkkit.AppSpec
 import com.johancarrion.apkkit.SignerKey
+import com.johancarrion.core.PageZoom
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -24,7 +25,14 @@ import javax.security.auth.x500.X500Principal
 internal object StandaloneApk {
     private const val SIGNING_ALIAS = "standalone-pwa-signing"
 
-    fun build(context: Context, info: PwaInfo, name: String, blockAds: Boolean, rules: Set<String>): File {
+    fun build(
+        context: Context,
+        info: PwaInfo,
+        name: String,
+        blockAds: Boolean,
+        rules: Set<String>,
+        zoom: Int
+    ): File {
         val directory = File(context.cacheDir, "generated-apks").apply { mkdirs() }
         val expiry = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
         directory.listFiles()?.filter { it.lastModified() < expiry }?.forEach { it.delete() }
@@ -39,6 +47,7 @@ internal object StandaloneApk {
                 .put("url", info.startUrl)
                 .put("theme", String.format(Locale.ROOT, "#%06x", info.themeColor and 0xffffff))
                 .put("blockAds", blockAds)
+                .put(PageZoom.CONFIG_KEY, PageZoom.limit(zoom))
                 .put("filterRules", JSONArray(rules.toList()))
             val icon = ByteArrayOutputStream().use {
                 check(info.icon.compress(Bitmap.CompressFormat.PNG, 100, it))

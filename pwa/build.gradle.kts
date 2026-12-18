@@ -7,7 +7,10 @@ plugins {
 val mimoPreview = providers.gradleProperty("mimoPreview").orNull == "true"
 val pwaId = if (mimoPreview) "pwa.com.xiaomimimo.aistudio.preview"
     else (findProperty("pwaId") as String?) ?: "pwa.example.app"
-val pwaVersion = ((findProperty("pwaVersion") as String?) ?: "1").toInt()
+val pwaVersion = providers.gradleProperty("pwaVersion")
+    .orElse(providers.gradleProperty("arionVersionCode"))
+    .map { it.toInt() }
+    .getOrElse(1)
 val keystorePath: String? = System.getenv("KEYSTORE_PATH")
 
 android {

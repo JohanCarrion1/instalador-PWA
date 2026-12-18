@@ -1,6 +1,8 @@
 package com.johancarrion.instaladorpwa
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.DialogInterface
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -18,10 +20,13 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ProgressBar
+import com.johancarrion.core.PageZoom
 import com.johancarrion.core.WebHost
 
 class BrowserActivity : Activity(), WebHost.Listener {
     private lateinit var host: WebHost
+    private lateinit var pageZoom: PageZoom
+    private val siteZoom by lazy { SiteZoom(this) }
     private lateinit var address: EditText
     private lateinit var homeButton: Button
     private lateinit var installButton: Button
@@ -59,6 +64,7 @@ class BrowserActivity : Activity(), WebHost.Listener {
         setContentView(root)
 
         host = WebHost(this, page, this)
+        pageZoom = PageZoom(host.web)
         host.web.setBackgroundColor(chrome)
         host.web.settings.useWideViewPort = true
 
@@ -146,6 +152,24 @@ class BrowserActivity : Activity(), WebHost.Listener {
                     isEnabled = currentUrl != null
                     setOnMenuItemClickListener { host.reload(); true }
                 }
+                currentUrl?.let { url ->
+                    menu.add("Zoom de página · ${siteZoom.level(url)} %").setOnMenuItemClickListener {
+                        showZoom(url)
+                        true
+                    }
+                    menu.add("Buscar en la página").setOnMenuItemClickListener {
+                        showFindInPage()
+                        true
+                    }
+                    menu.add("Compartir página").setOnMenuItemClickListener {
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, url)
+                        }
+                        startActivity(Intent.createChooser(share, "Compartir página"))
+                        true
+                    }
+                }
             }
             menu.add("Accesos directos y listas").setOnMenuItemClickListener {
                 openInstaller(null)
@@ -153,6 +177,57 @@ class BrowserActivity : Activity(), WebHost.Listener {
             }
             show()
         }
+    }
+
+    private fun showZoom(url: String) {
+        val levels = intArrayOf(50, 67, 80, 90, 100, 110, 125, 150, 175, 200)
+        val labels = levels.map { "$it %" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Zoom de página")
+            .setSingleChoiceItems(labels, levels.indexOf(siteZoom.level(url))) { dialog, selected ->
+                val percent = levels[selected]
+                siteZoom.save(url, percent)
+                pageZoom.apply(url, percent)
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun showFindInPage() {
+        val input = EditText(this).apply {
+            hint = "Texto que buscas"
+            setSingleLine()
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+        }
+        var lastQuery = ""
+        fun find(forward: Boolean) {
+            val query = input.text.toString().trim()
+            if (query.isEmpty()) return
+            if (query == lastQuery) host.web.findNext(forward) else {
+                lastQuery = query
+                host.web.findAllAsync(query)
+            }
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
+        }
+        input.setOnEditorActionListener { _, action, _ ->
+            if (action != EditorInfo.IME_ACTION_SEARCH) return@setOnEditorActionListener false
+            find(true)
+            true
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Buscar en la página")
+            .setView(input)
+            .setNeutralButton("Anterior", null)
+            .setPositiveButton("Siguiente", null)
+            .setNegativeButton("Cerrar", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener { find(false) }
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener { find(true) }
+        }
+        dialog.setOnDismissListener { host.web.clearMatches() }
+        dialog.show()
     }
 
     private fun navigate(input: String) {
@@ -214,6 +289,7 @@ class BrowserActivity : Activity(), WebHost.Listener {
             if (url != null) {
                 action = Intent.ACTION_SEND
                 putExtra(Intent.EXTRA_TEXT, url)
+                putExtra(PageZoom.EXTRA, siteZoom.level(url))
             }
         })
     }
@@ -226,6 +302,7 @@ class BrowserActivity : Activity(), WebHost.Listener {
     }
 
     override fun onPageFinished(url: String) {
+        pageZoom.apply(url, siteZoom.level(url))
         rememberPage(url)
     }
 

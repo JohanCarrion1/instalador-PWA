@@ -28,6 +28,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.FileProvider
 import com.johancarrion.core.ContentBlocker
+import com.johancarrion.core.PageZoom
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -45,6 +46,8 @@ class MainActivity : Activity() {
     private lateinit var adBlock: CheckBox
 
     private var current: PwaInfo? = null
+    private var currentZoom = PageZoom.DEFAULT
+    private val siteZoom by lazy { SiteZoom(this) }
     private var pendingApk: File? = null
     private val filters by lazy { getSharedPreferences("content-filters", MODE_PRIVATE) }
 
@@ -191,18 +194,24 @@ class MainActivity : Activity() {
         previewBox.visibility = View.GONE
         current = null
         searchBtn.isEnabled = false
+        val zoom = if (raw == intent.getStringExtra(Intent.EXTRA_TEXT) && intent.hasExtra(PageZoom.EXTRA)) {
+            PageZoom.limit(intent.getIntExtra(PageZoom.EXTRA, PageZoom.DEFAULT))
+        } else {
+            siteZoom.level(PwaFetcher.normalize(raw))
+        }
         io.execute {
             val result = runCatching { PwaFetcher.fetch(raw) }
             ui.post {
                 searchBtn.isEnabled = true
-                result.onSuccess { show(it) }
+                result.onSuccess { show(it, zoom) }
                     .onFailure { status.text = "No se pudo leer la página: ${it.message ?: it.javaClass.simpleName}" }
             }
         }
     }
 
-    private fun show(info: PwaInfo) {
+    private fun show(info: PwaInfo, zoom: Int) {
         current = info
+        currentZoom = zoom
         previewIcon.setImageBitmap(info.icon)
         nameInput.setText(info.name)
         previewUrl.text = info.startUrl
@@ -214,12 +223,13 @@ class MainActivity : Activity() {
         val info = current ?: return
         val name = nameInput.text.toString().trim().ifEmpty { info.name }
         val enabled = adBlock.isChecked
+        val zoom = currentZoom
         val rules = filters.getStringSet("rules", emptySet()).orEmpty().toSet()
         installButton.isEnabled = false
         searchBtn.isEnabled = false
         status.text = "Preparando APK…"
         io.execute {
-            val result = runCatching { StandaloneApk.build(applicationContext, info, name, enabled, rules) }
+            val result = runCatching { StandaloneApk.build(applicationContext, info, name, enabled, rules, zoom) }
             ui.post {
                 if (isDestroyed || isFinishing) return@post
                 installButton.isEnabled = true
@@ -342,6 +352,7 @@ class MainActivity : Activity() {
             putExtra(PwaActivity.EXTRA_NAME, name)
             putExtra(PwaActivity.EXTRA_ID, id)
             putExtra(PwaActivity.EXTRA_COLOR, info.themeColor)
+            putExtra(PageZoom.EXTRA, currentZoom)
         }
         val shortcut = ShortcutInfo.Builder(this, id)
             .setShortLabel(name)
