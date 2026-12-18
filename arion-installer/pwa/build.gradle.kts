@@ -4,9 +4,7 @@ plugins {
 }
 
 // Se pasan desde el workflow: -PpwaId=pwa.com.ejemplo.app -PpwaVersion=12
-val mimoPreview = providers.gradleProperty("mimoPreview").orNull == "true"
-val pwaId = if (mimoPreview) "pwa.com.xiaomimimo.aistudio.preview"
-    else (findProperty("pwaId") as String?) ?: "pwa.example.app"
+val pwaId = (findProperty("pwaId") as String?) ?: "pwa.example.app"
 val pwaVersion = providers.gradleProperty("pwaVersion")
     .orElse(providers.gradleProperty("arionVersionCode"))
     .map { it.toInt() }
@@ -23,13 +21,6 @@ android {
         targetSdk = 34
         versionCode = pwaVersion
         versionName = "1.0"
-    }
-
-    if (mimoPreview) {
-        sourceSets.getByName("debug") {
-            assets.srcDir("src/mimo/assets")
-            res.srcDir("src/mimo/res")
-        }
     }
 
     signingConfigs {

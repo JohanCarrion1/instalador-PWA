@@ -12,5 +12,7 @@ android_library("java") {
     "//base:base_java",
     "//build/android:build_java",
     "//chrome/browser/flags:java",
+    "//chrome/browser/tab:java",
+    "//url:gurl_java",
   ]
 }

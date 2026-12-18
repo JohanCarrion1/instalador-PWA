@@ -4,12 +4,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.Intent
-import android.content.pm.ShortcutInfo
-import android.content.pm.ShortcutManager
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -32,7 +28,6 @@ import java.io.File
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
-    private lateinit var store: PwaStore
     private lateinit var urlInput: EditText
     private lateinit var searchBtn: Button
     private lateinit var status: TextView
@@ -40,7 +35,6 @@ class MainActivity : Activity() {
     private lateinit var previewIcon: ImageView
     private lateinit var nameInput: EditText
     private lateinit var previewUrl: TextView
-    private lateinit var listBox: LinearLayout
     private lateinit var installButton: Button
     private lateinit var adBlock: CheckBox
     private lateinit var sharedProfile: CheckBox
@@ -58,9 +52,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        store = PwaStore(this)
         buildUi()
-        refreshList()
         pendingApk = savedInstanceState?.getString("pendingApk")?.let {
             File(File(cacheDir, "generated-apks"), it).takeIf(File::isFile)
         }
@@ -165,25 +157,11 @@ class MainActivity : Activity() {
             setTextColor(muted)
         }, lp())
         installButton = Button(this).apply {
-            text = "Instalar APK"
+            text = "Instalar app"
             setOnClickListener { installStandalone() }
         }
         previewBox.addView(installButton, lp(top = 12))
-        previewBox.addView(Button(this).apply {
-            text = "Crear acceso directo con sesión del navegador"
-            setOnClickListener { installShortcut() }
-        }, lp())
         content.addView(previewBox, lp())
-
-        content.addView(TextView(this).apply {
-            text = "Accesos directos"
-            textSize = 18f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding(0, dp(28), 0, dp(8))
-        })
-        listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(listBox)
 
         setContentView(ScrollView(this).apply {
             setBackgroundColor(bg)
@@ -333,90 +311,6 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         io.shutdown()
         super.onDestroy()
-    }
-
-    private fun installShortcut() {
-        val info = current ?: return
-        val name = nameInput.text.toString().trim().ifEmpty { info.name }
-        val sm = getSystemService(ShortcutManager::class.java)
-        if (!sm.isRequestPinShortcutSupported) {
-            status.text = "Tu launcher no permite fijar accesos directos."
-            return
-        }
-
-        val id = PwaStore.idFor(info.startUrl)
-        store.iconFile(id).also { it.parentFile?.mkdirs() }.outputStream().use {
-            info.icon.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
-        }
-        store.save(SavedPwa(id, name, info.startUrl, info.themeColor))
-
-        val launch = Intent(Intent.ACTION_VIEW, Uri.parse(info.startUrl)).setPackage(packageName)
-        val shortcut = ShortcutInfo.Builder(this, id)
-            .setShortLabel(name)
-            .setLongLabel(name)
-            .setIcon(Icon.createWithAdaptiveBitmap(info.icon))
-            .setIntent(launch)
-            .build()
-
-        runCatching { sm.enableShortcuts(listOf(id)) }
-        sm.requestPinShortcut(shortcut, null)
-        status.text = "Confirma el acceso directo en el diálogo del sistema."
-        refreshList()
-    }
-
-    private fun refreshList() {
-        listBox.removeAllViews()
-        val items = store.all()
-        if (items.isEmpty()) {
-            listBox.addView(TextView(this).apply {
-                text = "Aún no has instalado ninguna."
-                setTextColor(Color.parseColor("#9AA0A6"))
-            })
-            return
-        }
-        for (p in items) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(6), 0, dp(6))
-            }
-            val img = ImageView(this)
-            BitmapFactory.decodeFile(store.iconFile(p.id).path)?.let { img.setImageBitmap(it) }
-            row.addView(img, LinearLayout.LayoutParams(dp(48), dp(48)))
-
-            val texts = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), 0, dp(12), 0)
-            }
-            texts.addView(TextView(this).apply { text = p.name; setTextColor(Color.WHITE); textSize = 16f })
-            texts.addView(TextView(this).apply {
-                text = Uri.parse(p.url).host ?: p.url
-                setTextColor(Color.parseColor("#9AA0A6"))
-                textSize = 12f
-            })
-            row.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-
-            row.addView(Button(this).apply {
-                text = "Quitar"
-                setOnClickListener { confirmRemove(p) }
-            })
-            listBox.addView(row)
-        }
-    }
-
-    private fun confirmRemove(p: SavedPwa) {
-        AlertDialog.Builder(this)
-            .setTitle("Quitar ${p.name}")
-            .setMessage("Se elimina de la lista y el acceso directo queda desactivado. Si sigue en tu pantalla de inicio, mantenlo presionado para borrarlo.")
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Quitar") { _, _ ->
-                runCatching {
-                    getSystemService(ShortcutManager::class.java).disableShortcuts(listOf(p.id), "App eliminada")
-                }
-                store.remove(p.id)
-                refreshList()
-            }
-            .show()
     }
 
     private fun lp(top: Int = 0) = LinearLayout.LayoutParams(

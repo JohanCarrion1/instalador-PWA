@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <item name="arion_install_web_app" type="id" />
-    <string name="arion_browser_name" translatable="false">Arion</string>
-    <string name="arion_install_web_app_title">Install app with Arion</string>
-</resources>

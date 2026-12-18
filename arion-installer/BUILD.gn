@@ -26,12 +26,7 @@ android_java_prebuilt("apksig_java") {
 }
 
 android_resources("java_resources") {
-  sources = [
-    "res/drawable/arion_browser_icon.xml",
-    "res/values/arion_strings.xml",
-    "res/values-es/arion_strings.xml",
-    "res/xml/arion_generated_apks.xml",
-  ]
+  sources = [ "res/xml/arion_generated_apks.xml" ]
 }
 
 android_assets("pwa_template_assets") {

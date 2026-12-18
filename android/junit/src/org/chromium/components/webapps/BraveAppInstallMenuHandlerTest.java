@@ -6,15 +6,20 @@
 // In this package to mock the package-private AddToHomescreenCoordinator.Natives.
 package org.chromium.components.webapps;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
+import android.content.Intent;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -80,8 +85,9 @@ public class BraveAppInstallMenuHandlerTest {
     }
 
     @Test
-    public void testSkipsBottomSheetAndAddsToHomescreen() {
+    public void testIneligibleTabKeepsNativeShortcutFlow() {
         setUrl(JUnitTestGURLs.EXAMPLE_URL);
+        when(mTab.isIncognito()).thenReturn(true);
 
         assertTrue(doUniversalInstall());
 
@@ -91,6 +97,22 @@ public class BraveAppInstallMenuHandlerTest {
                         eq(mWebContents),
                         eq(AppMenuVerbiage.APP_MENU_OPTION_ADD_TO_HOMESCREEN));
         verify(mBottomSheetController, never()).requestShowContent(any(), anyBoolean());
+    }
+
+    @Test
+    public void testInstallWithoutBottomSheetOpensArionForCurrentUrl() {
+        setUrl(JUnitTestGURLs.EXAMPLE_URL);
+        BottomSheetControllerProvider.setInstanceForTesting(null);
+
+        assertTrue(doUniversalInstall());
+
+        Intent installer = shadowOf(mActivity).getNextStartedActivity();
+        assertNotNull(installer);
+        assertNotNull(installer.getComponent());
+        assertEquals(mActivity.getPackageName(), installer.getComponent().getPackageName());
+        assertEquals(
+                JUnitTestGURLs.EXAMPLE_URL.getSpec(), installer.getStringExtra(Intent.EXTRA_TEXT));
+        verify(mAddToHomescreenJni, never()).startForAppMenu(any(), any(), anyInt());
     }
 
     @Test

@@ -21,10 +21,45 @@ substitutions:
         UrlConstants.CHROME_SCHEME.equals(currentTab.getUrl().getScheme())) ||
         \3'
 
-  - description:
-      'Skip the Install/Create shortcut bottom sheet and add to Home screen
-      directly.'
-    add_before_line:
-      line: 'boolean webAppInstalled ='
-      code: |2-
-                if (BraveAppInstallMenuHandlerUtils.shouldAddToHomescreenOnly()) return doAddToHomescreen(activity, windowAndroid, modalDialogManager, currentTab, AppMenuVerbiage.APP_MENU_OPTION_ADD_TO_HOMESCREEN);
+  - description: Resolve whether the current page can use the local APK installer.
+    regex:
+      re_pattern: '(        @Nullable BottomSheetController controller =\n                BottomSheetControllerProvider.from\(windowAndroid\);)'
+      replace: |2-
+                boolean installWithArion = BraveAppInstallMenuHandlerUtils.canInstallWithArion(currentTab);
+                String installUrl = installWithArion ? currentTab.getUrl().getSpec() : "";
+
+        \1
+
+  - description: Use the local APK installer when the native sheet is unavailable.
+    regex:
+      re_pattern: '(controller == null\) \{\n)(            // We have three options)'
+      replace: |-
+        \1            if (installWithArion) {
+                        BraveAppInstallMenuHandlerUtils.openArionInstaller(activity, installUrl);
+                        return true;
+                    }
+        \2
+
+  - description: Preserve the installation choice for web pages eligible for local APKs.
+    regex:
+      re_pattern: '(        boolean webAppInstalled =\n                WebappRegistry.getInstance\(\).isAppInstalledForUrl\(currentTab.getUrl\(\)\);)'
+      replace: |2-
+                if (!installWithArion && BraveAppInstallMenuHandlerUtils.shouldAddToHomescreenOnly()) {
+                    return doAddToHomescreen(
+                            activity,
+                            windowAndroid,
+                            modalDialogManager,
+                            currentTab,
+                            AppMenuVerbiage.APP_MENU_OPTION_ADD_TO_HOMESCREEN);
+                }
+        \1
+
+  - description: Route the native Install app choice to the local APK installer.
+    regex:
+      re_pattern: '(new PwaUniversalInstallBottomSheetCoordinator\(\n\s+activity,\n\s+webContents,\n\s+\(\) -> \{\n)(                            doAddToHomescreen\()'
+      replace: |-
+        \1                            if (installWithArion) {
+                                        BraveAppInstallMenuHandlerUtils.openArionInstaller(activity, installUrl);
+                                        return;
+                                    }
+        \2

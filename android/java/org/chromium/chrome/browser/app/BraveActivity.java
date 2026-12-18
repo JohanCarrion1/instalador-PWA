@@ -490,18 +490,6 @@ public abstract class BraveActivity extends ChromeActivity
             @Nullable Bundle menuItemData,
             @Nullable MotionEventInfo triggeringMotion) {
         final Tab currentTab = getActivityTab();
-        if (id == R.id.arion_install_web_app) {
-            if (currentTab == null || currentTab.isIncognito()) return false;
-            final GURL url = currentTab.getUrl();
-            if (!"http".equals(url.getScheme()) && !"https".equals(url.getScheme())) {
-                return false;
-            }
-            final Intent installer = new Intent(Intent.ACTION_SEND);
-            installer.setClassName(getPackageName(), "com.johancarrion.instaladorpwa.MainActivity");
-            installer.putExtra(Intent.EXTRA_TEXT, url.getSpec());
-            startActivity(installer);
-            return true;
-        }
         // Handle items replaced by Brave.
         if (id == R.id.reload_menu_id) {
             setComesFromNewTab(true);

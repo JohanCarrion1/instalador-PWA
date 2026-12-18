@@ -74,6 +74,7 @@ import org.chromium.chrome.browser.vpn.BraveVpnPolicy;
 import org.chromium.chrome.browser.vpn.utils.BraveVpnPrefUtils;
 import org.chromium.chrome.browser.vpn.utils.BraveVpnProfileUtils;
 import org.chromium.chrome.browser.vpn.utils.BraveVpnUtils;
+import org.chromium.chrome.browser.webapps.BraveAppInstallMenuHandlerUtils;
 import org.chromium.components.browser_ui.accessibility.PageZoomManager;
 import org.chromium.components.embedder_support.util.UrlConstants;
 import org.chromium.components.embedder_support.util.UrlUtilities;
@@ -504,7 +505,10 @@ public class BraveTabbedAppMenuPropertiesDelegate extends TabbedAppMenuPropertie
     protected MVCListAdapter.ListItem buildAddToHomescreenListItem(
             Tab currentTab, boolean showIcon) {
         MVCListAdapter.ListItem item = super.buildAddToHomescreenListItem(currentTab, showIcon);
-        if (!isMergeInstallPwaAndCreateShortcutEnabled()) return item;
+        if (BraveAppInstallMenuHandlerUtils.canInstallWithArion(currentTab)
+                || !isMergeInstallPwaAndCreateShortcutEnabled()) {
+            return item;
+        }
 
         // Keep the disabled styling upstream applies while a WebAPK install is pending.
         CharSequence oldTitle = item.model.get(AppMenuItemProperties.TITLE);
@@ -936,9 +940,7 @@ public class BraveTabbedAppMenuPropertiesDelegate extends TabbedAppMenuPropertie
                                     mContext,
                                     mAppMenuItemTheme,
                                     R.id.universal_install,
-                                    isMergeInstallPwaAndCreateShortcutEnabled()
-                                            ? R.string.brave_menu_add_to_home_screen
-                                            : R.string.menu_install_create_shortcut,
+                                    R.string.menu_install_create_shortcut,
                                     0,
                                     isMenuIconAtStart())));
         }
@@ -1046,23 +1048,6 @@ public class BraveTabbedAppMenuPropertiesDelegate extends TabbedAppMenuPropertie
             maybeRemoveMenuItems(modelList, R.id.share_menu_id);
         }
         putShareIconIntoIconRow(modelList);
-
-        final Tab installerTab = mActivityTabProvider.get();
-        if (installerTab != null && !installerTab.isIncognito()) {
-            final String scheme = installerTab.getUrl().getScheme();
-            if ("http".equals(scheme) || "https".equals(scheme)) {
-                modelList.add(
-                        new MVCListAdapter.ListItem(
-                                AppMenuItemType.STANDARD,
-                                AppMenuItemUtils.buildModelForStandardMenuItem(
-                                        mContext,
-                                        mAppMenuItemTheme,
-                                        R.id.arion_install_web_app,
-                                        R.string.arion_install_web_app_title,
-                                        0,
-                                        isMenuIconAtStart())));
-            }
-        }
 
         // Shred
         if (ChromeFeatureList.isEnabled(BraveFeatureList.BRAVE_SHRED)) {

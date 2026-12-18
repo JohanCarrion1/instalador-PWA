@@ -5,6 +5,9 @@ on:
     branches: [codex/arion-brave-android]
     paths:
       - arion-installer/**
+      - browser/webapps/android/**
+      - patches/chrome-android-java-src-org-chromium-chrome-browser-webapps-AppInstallMenuHandler.java.patch
+      - rewrite/chrome/android/java/src/org/chromium/chrome/browser/webapps/AppInstallMenuHandler.java.yaml
       - .github/workflows/arion-installer.yml
   workflow_dispatch:
 
@@ -19,6 +22,16 @@ jobs:
         working-directory: arion-installer
     steps:
       - uses: actions/checkout@v4
+      - name: Verificar el parche del menú en la versión fijada
+        run: |
+          src=chrome/android/java/src/org/chromium/chrome/browser/webapps/AppInstallMenuHandler.java
+          checkout="$RUNNER_TEMP/arion-menu-source"
+          version=$(node -p "require('../package.json').config.projects.chrome.tag")
+          mkdir -p "$checkout/$(dirname "$src")"
+          curl --fail --silent --show-error --retry 3 \
+            "https://raw.githubusercontent.com/chromium/chromium/$version/$src" -o "$checkout/$src"
+          git -C "$checkout" apply --check \
+            "$GITHUB_WORKSPACE/patches/chrome-android-java-src-org-chromium-chrome-browser-webapps-AppInstallMenuHandler.java.patch"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
