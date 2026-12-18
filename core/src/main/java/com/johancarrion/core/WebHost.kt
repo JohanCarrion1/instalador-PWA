@@ -2,6 +2,7 @@ package com.johancarrion.core
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -77,6 +78,7 @@ class WebHost(
     private var customView: View? = null
     private var customCallback: WebChromeClient.CustomViewCallback? = null
     private var pendingPermission: PermissionRequest? = null
+    private var permissionDialog: AlertDialog? = null
 
     init {
         profileName?.let { WebViewCompat.setProfile(web, it) }
@@ -159,6 +161,10 @@ class WebHost(
     fun onResume() = web.onResume()
 
     fun destroy() {
+        permissionDialog?.dismiss()
+        permissionDialog = null
+        pendingPermission?.deny()
+        pendingPermission = null
         exitFullscreen()
         if (contentBlocker != null) ServiceWorkerController.getInstance().setServiceWorkerClient(null)
         popups.toList().forEach { closePopup(it.web) }
@@ -375,21 +381,36 @@ class WebHost(
         }
 
         override fun onPermissionRequest(request: PermissionRequest) {
-            val allowed = allowedResources(request)
-            if (allowed.isEmpty()) {
+            val resources = allowedResources(request)
+            val origin = request.origin
+            if (resources.isEmpty() || origin.scheme != "https" || origin.host.isNullOrBlank() ||
+                pendingPermission != null || activity.isFinishing
+            ) {
                 request.deny()
                 return
             }
-            val missing = allowed.flatMap { androidPermissions(it) }.filter {
-                activity.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
-            }.distinct()
-            if (missing.isEmpty()) {
-                request.grant(allowed.toTypedArray())
-            } else {
-                pendingPermission?.deny()
-                pendingPermission = request
-                activity.requestPermissions(missing.toTypedArray(), REQ_PERMISSION)
-            }
+            val port = if (origin.port == -1) "" else ":${origin.port}"
+            val names = resources.map {
+                if (it == PermissionRequest.RESOURCE_VIDEO_CAPTURE) "la cámara" else "el micrófono"
+            }.joinToString(" y ")
+            pendingPermission = request
+            permissionDialog = AlertDialog.Builder(activity)
+                .setTitle("Permiso del sitio")
+                .setMessage("¿Permitir que https://${origin.host}$port use $names?")
+                .setPositiveButton("Permitir esta vez") { _, _ ->
+                    if (pendingPermission === request) grantSitePermission(request, resources)
+                }
+                .setNegativeButton("Bloquear") { _, _ -> denySitePermission(request) }
+                .setOnCancelListener { denySitePermission(request) }
+                .create()
+            permissionDialog?.setOnDismissListener { permissionDialog = null }
+            permissionDialog?.show()
+        }
+
+        override fun onPermissionRequestCanceled(request: PermissionRequest) {
+            if (pendingPermission !== request) return
+            pendingPermission = null
+            permissionDialog?.dismiss()
         }
 
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {
@@ -435,6 +456,22 @@ class WebHost(
     }
 
     // ---------- permisos de cámara / micrófono ----------
+
+    private fun denySitePermission(request: PermissionRequest) {
+        if (pendingPermission !== request) return
+        pendingPermission = null
+        request.deny()
+    }
+
+    private fun grantSitePermission(request: PermissionRequest, resources: List<String>) {
+        val missing = resources.filterNot(::hasPermission).flatMap(::androidPermissions).distinct()
+        if (missing.isEmpty()) {
+            pendingPermission = null
+            request.grant(resources.toTypedArray())
+        } else {
+            activity.requestPermissions(missing.toTypedArray(), REQ_PERMISSION)
+        }
+    }
 
     private fun allowedResources(r: PermissionRequest): List<String> =
         r.resources.filter { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE || it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }
