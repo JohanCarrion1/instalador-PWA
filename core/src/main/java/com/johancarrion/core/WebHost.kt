@@ -51,6 +51,7 @@ class WebHost(
         fun onUrl(url: String) {}
         fun onTitle(title: String?) {}
         fun onProgress(percent: Int) {}
+        fun onBlockedRequest() {}
         /** La página principal terminó de cargar. */
         fun onPageFinished(url: String) {}
         /** Cada host que la página principal (o un popup) carga; sirve para exportar la sesión. */
@@ -86,6 +87,9 @@ class WebHost(
 
     fun load(url: String) = web.loadUrl(url)
     fun reload() = web.reload()
+    fun goForward() {
+        if (web.canGoForward()) web.goForward()
+    }
 
     /** true si consumió el "atrás" (pantalla completa, popup o historial). */
     fun goBack(): Boolean {
@@ -150,6 +154,8 @@ class WebHost(
         s.setSupportZoom(true)
         s.builtInZoomControls = true
         s.displayZoomControls = false
+        s.cacheMode = WebSettings.LOAD_DEFAULT
+        s.loadsImagesAutomatically = true
 
         // Identidad de navegador: sin "wv" ni "Version/4.0", marcas de Chrome y sin X-Requested-With,
         // para que Google, Xiaomi, etc. no traten la app como un WebView incrustado.
@@ -180,6 +186,7 @@ class WebHost(
         if (request.isForMainFrame || request.url.scheme !in setOf("https", "http")) return null
         val host = request.url.host ?: return null
         if (contentBlocker?.blocks(host) != true) return null
+        listener.onBlockedRequest()
         return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
     }
 
