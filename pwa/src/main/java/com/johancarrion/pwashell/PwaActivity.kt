@@ -1,26 +1,24 @@
 package com.johancarrion.pwashell
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.View
-import android.webkit.CookieManager
 import android.widget.FrameLayout
-import androidx.webkit.ScriptHandler
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
+import com.johancarrion.core.ArionLinks
 import com.johancarrion.core.ContentBlocker
 import com.johancarrion.core.PageZoom
-import com.johancarrion.core.SeedProtocol
 import com.johancarrion.core.WebHost
 import org.json.JSONObject
 
 /**
  * App instalada: abre una sola PWA a pantalla completa, sin barra de direcciones.
  * Nombre y URL salen de assets/pwa.json (lo escribe el navegador al generar el APK).
- * En el primer arranque recibe la sesión iniciada en el navegador (cookies + localStorage).
+ * Si se configuró con sesión compartida, abre una tarea web en el perfil normal de Arion.
  */
 class PwaActivity : Activity(), WebHost.Listener {
     private lateinit var host: WebHost
@@ -28,13 +26,31 @@ class PwaActivity : Activity(), WebHost.Listener {
     private var inheritedZoom = PageZoom.DEFAULT
     private lateinit var startUrl: String
     private var barColor = Color.BLACK
-    private var seedScript: ScriptHandler? = null
-    private var seeding = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val cfg = JSONObject(assets.open("pwa.json").bufferedReader().use { it.readText() })
         startUrl = cfg.getString("url")
+        if (cfg.optBoolean("shareSession")) {
+            try {
+                startActivity(ArionLinks.webApp(startUrl))
+                finish()
+                return
+            } catch (_: ActivityNotFoundException) {
+                AlertDialog.Builder(this)
+                    .setTitle("Arion no está disponible")
+                    .setMessage("Abre el sitio en modo independiente o instala Arion para compartir su sesión.")
+                    .setPositiveButton("Abrir independiente") { _, _ -> openStandalone(cfg, savedInstanceState) }
+                    .setNegativeButton("Cerrar") { _, _ -> finish() }
+                    .setOnCancelListener { finish() }
+                    .show()
+                return
+            }
+        }
+        openStandalone(cfg, savedInstanceState)
+    }
+
+    private fun openStandalone(cfg: JSONObject, savedInstanceState: Bundle?) {
         inheritedZoom = PageZoom.limit(cfg.optInt(PageZoom.CONFIG_KEY, PageZoom.DEFAULT))
         barColor = runCatching { Color.parseColor(cfg.optString("theme", "#202124")) }.getOrDefault(Color.parseColor("#202124"))
         barColor = barColor or 0xFF000000.toInt()
@@ -57,56 +73,10 @@ class PwaActivity : Activity(), WebHost.Listener {
         host.normalSystemUiFlags = flags
         setContentView(root)
 
-        val prefs = getSharedPreferences("pwa", MODE_PRIVATE)
-        if (!prefs.getBoolean("seeded", false)) {
-            SeedProtocol.take(this)?.let { applySeed(JSONObject(it)) }
-        }
-
-        if (savedInstanceState != null) host.web.restoreState(savedInstanceState) else host.load(startUrl)
+        if (savedInstanceState == null || host.web.restoreState(savedInstanceState) == null) host.load(startUrl)
     }
 
-    /** Pone en esta app la sesión que el usuario ya había iniciado en el navegador. */
-    private fun applySeed(seed: JSONObject) {
-        seeding = true
-        val cm = CookieManager.getInstance()
-        val hosts = seed.optJSONArray("cookies")
-        if (hosts != null) {
-            for (i in 0 until hosts.length()) {
-                val h = hosts.getJSONObject(i)
-                val url = "https://" + h.getString("host")
-                for (pair in h.getString("cookie").split("; ")) {
-                    if (pair.isBlank()) continue
-                    cm.setCookie(url, "$pair; Path=/; Max-Age=31536000; Secure; SameSite=None")
-                }
-            }
-            cm.flush()
-        }
-
-        // localStorage / sessionStorage: se escriben al inicio del documento, antes de que corra la página
-        val origin = seed.optString("origin")
-        val local = seed.optJSONObject("local")
-        val session = seed.optJSONObject("session")
-        if (origin.isNotEmpty() && (local != null || session != null) &&
-            WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
-        ) {
-            val js = "(function(){try{if(location.origin!==${JSONObject.quote(origin)})return;" +
-                "if(localStorage.getItem('__pwa_seed'))return;" +
-                "var l=${local ?: "{}"};for(var k in l)localStorage.setItem(k,l[k]);" +
-                "var s=${session ?: "{}"};for(var k in s)sessionStorage.setItem(k,s[k]);" +
-                "localStorage.setItem('__pwa_seed','1');}catch(e){}})();"
-            seedScript = WebViewCompat.addDocumentStartJavaScript(host.web, js, setOf(origin))
-        }
-    }
-
-    override fun onPageFinished(url: String) {
-        syncZoom(url)
-        if (!seeding) return
-        seeding = false
-        seedScript?.remove()
-        seedScript = null
-        getSharedPreferences("pwa", MODE_PRIVATE).edit().putBoolean("seeded", true).apply()
-        SeedProtocol.done(this) // el navegador borra la sesión que tenía guardada
-    }
+    override fun onPageFinished(url: String) = syncZoom(url)
 
     private fun barIconFlags(): Int {
         val light = (0.299 * Color.red(barColor) + 0.587 * Color.green(barColor) + 0.114 * Color.blue(barColor)) / 255 > 0.6
@@ -118,40 +88,42 @@ class PwaActivity : Activity(), WebHost.Listener {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        host.web.saveState(outState)
+        if (::host.isInitialized) host.web.saveState(outState)
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (!host.onActivityResult(requestCode, resultCode, data)) {
+        if (!::host.isInitialized || !host.onActivityResult(requestCode, resultCode, data)) {
             @Suppress("DEPRECATION")
             super.onActivityResult(requestCode, resultCode, data)
         }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        if (!host.onRequestPermissionsResult(requestCode)) {
+        if (!::host.isInitialized || !host.onRequestPermissionsResult(requestCode)) {
             super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         }
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (!host.goBack()) {
+        if (!::host.isInitialized || !host.goBack()) {
             @Suppress("DEPRECATION")
             super.onBackPressed()
         }
     }
 
     override fun onPause() {
-        host.onPause()
+        if (::host.isInitialized) host.onPause()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        host.onResume()
-        host.web.url?.let(::syncZoom)
+        if (::host.isInitialized) {
+            host.onResume()
+            host.web.url?.let(::syncZoom)
+        }
     }
 
     private fun syncZoom(url: String) {
@@ -161,7 +133,7 @@ class PwaActivity : Activity(), WebHost.Listener {
     }
 
     override fun onDestroy() {
-        host.destroy()
+        if (::host.isInitialized) host.destroy()
         super.onDestroy()
     }
 }

@@ -44,6 +44,7 @@ class MainActivity : Activity() {
     private lateinit var listBox: LinearLayout
     private lateinit var installButton: Button
     private lateinit var adBlock: CheckBox
+    private lateinit var sharedProfile: CheckBox
 
     private var current: PwaInfo? = null
     private var currentZoom = PageZoom.DEFAULT
@@ -157,13 +158,22 @@ class MainActivity : Activity() {
             text = "Listas de bloqueo"
             setOnClickListener { showFilters() }
         }, lp())
+        sharedProfile = CheckBox(this).apply {
+            text = "Compartir sesión con Arion"
+            isChecked = true
+        }
+        previewBox.addView(sharedProfile, lp(top = 8))
+        previewBox.addView(TextView(this).apply {
+            text = "Usa las mismas cuentas y datos del sitio que Arion. Desactívalo si quieres iniciar sesión por separado."
+            setTextColor(muted)
+        }, lp())
         installButton = Button(this).apply {
-            text = "Instalar app independiente"
+            text = "Instalar APK"
             setOnClickListener { installStandalone() }
         }
         previewBox.addView(installButton, lp(top = 12))
         previewBox.addView(Button(this).apply {
-            text = "Crear acceso directo"
+            text = "Crear acceso directo con sesión de Arion"
             setOnClickListener { installShortcut() }
         }, lp())
         content.addView(previewBox, lp())
@@ -224,17 +234,23 @@ class MainActivity : Activity() {
         val name = nameInput.text.toString().trim().ifEmpty { info.name }
         val enabled = adBlock.isChecked
         val zoom = currentZoom
+        val shareSession = sharedProfile.isChecked
         val rules = filters.getStringSet("rules", emptySet()).orEmpty().toSet()
         installButton.isEnabled = false
         searchBtn.isEnabled = false
         status.text = "Preparando APK…"
         io.execute {
-            val result = runCatching { StandaloneApk.build(applicationContext, info, name, enabled, rules, zoom) }
+            val result = runCatching {
+                StandaloneApk.build(applicationContext, info, name, enabled, rules, zoom, shareSession)
+            }
             ui.post {
                 if (isDestroyed || isFinishing) return@post
                 installButton.isEnabled = true
                 searchBtn.isEnabled = true
                 result.onSuccess { apk ->
+                    if (shareSession) {
+                        store.saveLinked(info.startUrl, name, info.themeColor, enabled)
+                    }
                     pendingApk = apk
                     if (packageManager.canRequestPackageInstalls()) {
                         openPackageInstaller()

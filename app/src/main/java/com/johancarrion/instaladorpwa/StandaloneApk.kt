@@ -31,7 +31,8 @@ internal object StandaloneApk {
         name: String,
         blockAds: Boolean,
         rules: Set<String>,
-        zoom: Int
+        zoom: Int,
+        shareSession: Boolean
     ): File {
         val directory = File(context.cacheDir, "generated-apks").apply { mkdirs() }
         val expiry = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
@@ -47,6 +48,7 @@ internal object StandaloneApk {
                 .put("url", info.startUrl)
                 .put("theme", String.format(Locale.ROOT, "#%06x", info.themeColor and 0xffffff))
                 .put("blockAds", blockAds)
+                .put("shareSession", shareSession)
                 .put(PageZoom.CONFIG_KEY, PageZoom.limit(zoom))
                 .put("filterRules", JSONArray(rules.toList()))
             val icon = ByteArrayOutputStream().use {

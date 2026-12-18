@@ -69,6 +69,9 @@ class WebHost(
 
     @Volatile var blockingEnabled: Boolean = true
 
+    private var darkPages = false
+    private var blockPopups = true
+    private var thirdPartyCookies = true
     private val popups = ArrayList<FrameLayout>()
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var customView: View? = null
@@ -93,6 +96,22 @@ class WebHost(
 
     fun load(url: String) = web.loadUrl(url)
     fun reload() = web.reload()
+
+    fun setPageOptions(darkPages: Boolean, blockPopups: Boolean, thirdPartyCookies: Boolean) {
+        this.darkPages = darkPages
+        this.blockPopups = blockPopups
+        this.thirdPartyCookies = thirdPartyCookies
+        applyPageOptions(web)
+        popups.forEach { applyPageOptions(popupOf(it)) }
+    }
+
+    private fun applyPageOptions(view: WebView) {
+        view.settings.javaScriptCanOpenWindowsAutomatically = !blockPopups
+        cookies(view).setAcceptThirdPartyCookies(view, thirdPartyCookies)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(view.settings, darkPages)
+        }
+    }
 
     private val mobileUserAgent by lazy { web.settings.userAgentString }
 
@@ -187,7 +206,6 @@ class WebHost(
         s.allowFileAccess = false
         s.allowContentAccess = false
         s.setSupportMultipleWindows(true)
-        s.javaScriptCanOpenWindowsAutomatically = true
         s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         s.setSupportZoom(true)
         s.builtInZoomControls = true
@@ -203,7 +221,7 @@ class WebHost(
         }
 
         cookies(w).setAcceptCookie(true)
-        cookies(w).setAcceptThirdPartyCookies(w, true)
+        applyPageOptions(w)
         w.setDownloadListener { url, userAgent, contentDisposition, mime, _ -> download(url, userAgent, contentDisposition, mime) }
     }
 
@@ -291,6 +309,7 @@ class WebHost(
         override fun onReceivedTitle(view: WebView, title: String?) = listener.onTitle(title)
 
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            if (blockPopups && !isUserGesture) return false
             val popup = WebView(activity)
             profileName?.let { WebViewCompat.setProfile(popup, it) }
             configure(popup)

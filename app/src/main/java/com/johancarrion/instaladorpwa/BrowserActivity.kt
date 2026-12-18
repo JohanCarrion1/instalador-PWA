@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.app.role.RoleManager
+import android.content.ComponentName
 import android.content.DialogInterface
 import android.content.Intent
 import android.graphics.Color
@@ -34,12 +35,16 @@ import com.johancarrion.core.ContentBlocker
 import com.johancarrion.core.PageZoom
 import com.johancarrion.core.WebHost
 import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 
 open class BrowserActivity : Activity(), WebHost.Listener {
     private lateinit var host: WebHost
     private lateinit var pageZoom: PageZoom
     private val siteZoom by lazy { SiteZoom(this) }
+    private val prefs by lazy { BrowserPreferences(this) }
+    private val browserSettings by lazy { BrowserSettings(this) }
+    private val tabsPrefs by lazy { getSharedPreferences("browser-tabs", MODE_PRIVATE) }
     private val records by lazy { BrowserRecords(this) }
     private val privateBrowsing get() = this is IncognitoActivity
     private val privateZoom = mutableMapOf<String, Int>()
@@ -93,7 +98,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
         root.addView(bottomBar())
         setContentView(root)
 
-        if (!privateBrowsing) restoreTabs(savedInstanceState)
+        if (!privateBrowsing) restoreTabs(savedInstanceState ?: readSavedTabs())
         updateTabCount()
         createHost()
         val restored = if (privateBrowsing) null
@@ -103,24 +108,43 @@ open class BrowserActivity : Activity(), WebHost.Listener {
         if (restored != null && savedInstanceState?.getBoolean("showingHome") == false) showPage()
         else if (restored == null && tab.url != null && !tab.home) tab.url?.let(::navigate)
         else showHome()
-        if (savedInstanceState == null) {
-            when (intent.action) {
-                Intent.ACTION_SEND -> {
-                    val shared = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-                    val url = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(shared)?.value ?: shared
-                    navigate(url)
-                }
-                Intent.ACTION_VIEW -> intent.dataString?.takeIf(::isWebUrl)?.let(::navigate)
+        if (savedInstanceState == null) handleIncoming(intent, reuseCurrent = true)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncoming(intent, reuseCurrent = false)
+    }
+
+    private fun handleIncoming(intent: Intent, reuseCurrent: Boolean) {
+        val url = when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val shared = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+                Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(shared)?.value ?: shared
             }
+            Intent.ACTION_VIEW -> intent.dataString?.takeIf(::isWebUrl)
+            else -> null
+        }?.takeIf { it.isNotBlank() } ?: return
+        val existing = tabs.indexOfFirst { it.url == url && !it.home }
+        when {
+            url == currentUrl && !showingHome -> Unit
+            existing >= 0 && existing != selectedTab -> switchTab(existing)
+            (reuseCurrent && currentUrl == null) || tabs.size >= 12 -> navigate(url)
+            else -> newTab(url)
         }
     }
+
+    private fun searchHint(): String = if (privateBrowsing) {
+        "${prefs.engine(true).label} · Incógnito"
+    } else "Buscar con ${prefs.engine(false).label} o escribir URL"
 
     private fun toolbar(): LinearLayout = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(14), dp(7), dp(7), dp(7))
 
         address = EditText(this@BrowserActivity).apply {
-            hint = if (privateBrowsing) "Pestaña de incógnito" else "Buscar o escribir dirección"
+            hint = searchHint()
             textSize = 16f
             setTextColor(0xFFF5F4FF.toInt())
             setHintTextColor(0xFFBBBBD4.toInt())
@@ -233,12 +257,14 @@ open class BrowserActivity : Activity(), WebHost.Listener {
                     }
                 }
                 entry(3, "Borrar almacenamiento del sitio") { confirmClearSite(url) }
+                entry(4, "Abrir en otro navegador") { openInSystemBrowser(url) }
                 entry(4, "Compartir página") { sharePage(url) }
                 entry(4, "Recargar") { host.reload() }
             }
             if (host.web.canGoBack()) entry(4, "Atrás") { host.goBack() }
             if (host.web.canGoForward()) entry(4, "Adelante") { host.web.goForward() }
         }
+        entry(5, "Extensiones") { showExtensions() }
         entry(5, "Configuración") { showSettings() }
         popup.show()
     }
@@ -248,6 +274,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
         val blocker = if (privateBrowsing) null else ContentBlocker(rules.toSet())
         host = WebHost(this, page, this, contentBlocker = blocker, profileName = profileName)
         host.blockingEnabled = blockingEnabled
+        applyBrowserOptions()
         pageZoom = PageZoom(host.web)
         host.web.setBackgroundColor(0xFF0B0E1D.toInt())
         host.web.settings.useWideViewPort = true
@@ -500,17 +527,93 @@ open class BrowserActivity : Activity(), WebHost.Listener {
         }
     }
 
+    private fun applyBrowserOptions() {
+        host.setPageOptions(prefs.darkPages, prefs.blockPopups, !privateBrowsing && prefs.thirdPartyCookies)
+    }
+
     private fun showSettings() {
-        val options = if (privateBrowsing) arrayOf("Permisos de Arion", "Navegador predeterminado")
-            else arrayOf("Permisos de Arion", "Navegador predeterminado", "Accesos directos y listas", "Protección")
-        AlertDialog.Builder(this).setTitle("Configuración").setItems(options) { _, index ->
-            when (index) {
-                0 -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-                1 -> setDefaultBrowser()
-                2 -> openInstaller(null)
-                3 -> showProtection()
+        val entries = mutableListOf(
+            BrowserSettings.Entry("Búsqueda", "Motor de búsqueda", prefs.engine(false).label) { chooseEngine(false) },
+            BrowserSettings.Entry("Búsqueda", "Motor para incógnito", prefs.engine(true).label) { chooseEngine(true) },
+            BrowserSettings.Entry("Navegación", "Pestañas y grupos", "${tabs.size} pestañas abiertas") { showTabs() },
+            BrowserSettings.Entry("Navegación", "Descargas", "Abrir el gestor de Android") { openDownloads() },
+            BrowserSettings.Entry("Navegación", "Navegador predeterminado", "Gestionar en Android") { setDefaultBrowser() },
+            BrowserSettings.Entry("Privacidad y sitios", "Permisos de Arion", "Cámara, micrófono y otros permisos del sistema") {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            },
+            BrowserSettings.Entry("Herramientas", "Extensiones", "Filtros, ventanas emergentes, modo oscuro y lectura") { showExtensions() }
+        )
+        if (!privateBrowsing) {
+            entries += BrowserSettings.Entry("Privacidad y sitios", "Cookies de terceros",
+                "Algunos sitios las necesitan para iniciar sesión", checked = prefs.thirdPartyCookies) {
+                prefs.thirdPartyCookies = !prefs.thirdPartyCookies
+                reloadWithOptions()
+                showSettings()
             }
-        }.setNegativeButton("Cerrar", null).show()
+            entries += BrowserSettings.Entry("Apps web", "Instalador y accesos directos",
+                "Instala webs con sesión compartida o aislada") { openInstaller(null) }
+        }
+        browserSettings.show("Configuración", entries, searchable = true)
+    }
+
+    private fun chooseEngine(privateMode: Boolean) {
+        val engines = SearchEngine.entries
+        AlertDialog.Builder(this)
+            .setTitle(if (privateMode) "Motor para incógnito" else "Motor de búsqueda")
+            .setSingleChoiceItems(engines.map { it.label }.toTypedArray(), engines.indexOf(prefs.engine(privateMode))) { dialog, index ->
+                prefs.setEngine(privateMode, engines[index])
+                address.hint = searchHint()
+                dialog.dismiss()
+                showSettings()
+            }
+            .setNegativeButton("Cancelar") { _, _ -> showSettings() }
+            .show()
+    }
+
+    private fun showExtensions() {
+        val darkSupported = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
+        val hasPage = !showingHome && currentUrl != null
+        val items = mutableListOf(
+            BrowserSettings.Entry("Privacidad", "Bloquear ventanas emergentes",
+                "Permite las ventanas que se abren al tocar un enlace", checked = prefs.blockPopups) {
+                prefs.blockPopups = !prefs.blockPopups
+                applyBrowserOptions()
+                showExtensions()
+            },
+            BrowserSettings.Entry("Página", "Páginas oscuras",
+                if (darkSupported) "Adapta las páginas claras al tema oscuro del dispositivo" else "Requiere actualizar Android System WebView",
+                enabled = darkSupported, checked = prefs.darkPages) {
+                prefs.darkPages = !prefs.darkPages
+                reloadWithOptions()
+                showExtensions()
+            },
+            BrowserSettings.Entry("Página", "Modo de lectura",
+                if (hasPage) "Extrae el texto de la página actual" else "Abre una página para usar esta herramienta",
+                enabled = hasPage) { showReader() },
+            BrowserSettings.Entry("Página", "Traducir al español",
+                if (hasPage) "Abre la página con Google Translate" else "Abre una página para usar esta herramienta",
+                enabled = hasPage) { currentUrl?.let(::translatePage) }
+        )
+        if (!privateBrowsing) {
+            items.add(0, BrowserSettings.Entry("Privacidad", "Bloqueo de anuncios y rastreadores",
+                "Contador y control de protección", checked = blockingEnabled) { showProtection() })
+            items.add(1, BrowserSettings.Entry("Privacidad", "Listas de bloqueo",
+                "Importa reglas y administra excepciones") { openInstaller(null) })
+        }
+        browserSettings.show("Extensiones integradas", items)
+    }
+
+    private fun reloadWithOptions() {
+        applyBrowserOptions()
+        if (!showingHome) host.reload()
+    }
+
+    private fun openInSystemBrowser(url: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
+        val chooser = Intent.createChooser(intent, "Abrir en otro navegador").apply {
+            putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(this@BrowserActivity, BrowserActivity::class.java)))
+        }
+        startActivity(chooser)
     }
 
     private fun setDefaultBrowser() {
@@ -588,7 +691,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
             isWebUrl(query) -> Uri.parse(query).normalizeScheme().toString()
             !query.any(Char::isWhitespace) && Patterns.WEB_URL.matcher(query).matches() &&
                 !query.contains("://") -> "https://$query"
-            else -> Uri.parse("https://duckduckgo.com/").buildUpon().appendQueryParameter("q", query).build().toString()
+            else -> prefs.engine(privateBrowsing).search(query)
         }
         currentUrl = url
         showPage()
@@ -681,6 +784,44 @@ open class BrowserActivity : Activity(), WebHost.Listener {
         if (!host.onActivityResult(requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data)
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (!host.onRequestPermissionsResult(requestCode)) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        }
+    }
+
+    private fun saveTabsToDisk() {
+        saveActiveTab()
+        val saved = JSONArray()
+        tabs.forEach { tab ->
+            saved.put(JSONObject().put("url", tab.url).put("title", tab.title)
+                .put("home", tab.home).put("desktop", tab.desktop).put("group", tab.group))
+        }
+        tabsPrefs.edit().putString("tabs", saved.toString()).putInt("selected", selectedTab).apply()
+    }
+
+    private fun readSavedTabs(): Bundle? {
+        val encoded = tabsPrefs.getString("tabs", null) ?: return null
+        return runCatching {
+            val saved = JSONArray(encoded)
+            val restored = ArrayList<Bundle>()
+            for (index in 0 until minOf(saved.length(), 12)) {
+                val tab = saved.getJSONObject(index)
+                restored.add(Bundle().apply {
+                    putString("url", tab.optString("url").takeIf { isWebUrl(it) })
+                    putString("title", tab.optString("title"))
+                    putBoolean("home", tab.optBoolean("home", true))
+                    putBoolean("desktop", tab.optBoolean("desktop"))
+                    putString("group", tab.optString("group").takeIf { it.isNotBlank() })
+                })
+            }
+            Bundle().apply {
+                putParcelableArrayList("tabs", restored)
+                putInt("selectedTab", tabsPrefs.getInt("selected", 0))
+            }
+        }.getOrNull()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         if (!privateBrowsing) {
             saveActiveTab()
@@ -703,6 +844,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
     override fun onPause() {
         if (::host.isInitialized) {
             if (!showingHome) host.web.url?.let(::rememberPage)
+            if (!privateBrowsing) saveTabsToDisk()
             host.onPause()
         }
         super.onPause()
@@ -710,7 +852,11 @@ open class BrowserActivity : Activity(), WebHost.Listener {
 
     override fun onResume() {
         super.onResume()
-        if (::host.isInitialized) host.onResume()
+        if (::host.isInitialized) {
+            address.hint = searchHint()
+            applyBrowserOptions()
+            host.onResume()
+        }
     }
 
     override fun onDestroy() {

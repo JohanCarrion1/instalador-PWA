@@ -4,11 +4,15 @@ Navegador Android que convierte webs en apps con nombre, icono y paquete propios
 
 1. Abre una web desde la barra de direcciones de Arion o compártela desde otro navegador.
 2. Pulsa **Instalar** en la barra. Puedes cambiar el nombre y activar el bloqueo de anuncios.
-3. Pulsa **Instalar app independiente**. Si Android lo solicita, permite instalar desde esta fuente y confirma en el instalador del sistema.
+3. Selecciona si quieres **Compartir sesión con Arion** y pulsa **Instalar APK**. Si Android lo solicita, permite instalar desde esta fuente y confirma en el instalador del sistema.
+
+Con sesión compartida, el APK conserva su propio icono y abre una tarea separada en el perfil normal de Arion. La app web y las pestañas normales usan las mismas cookies y almacenamiento persistente por sitio. Si cambias de cuenta, vuelve a cargar la otra ventana para que el sitio actualice la sesión. El modo independiente guarda sus propias sesiones. Algunos flujos de Google bloquean los WebViews y las sesiones de otros navegadores quedan en esos navegadores. Para usar una sesión de Chrome, Brave o Firefox, usa **Abrir en otro navegador** desde el menú de Arion y continúa allí.
 
 En el menú **⋮ → Zoom** o con el gesto de dos dedos, Arion guarda el porcentaje por sitio. La app web lo vuelve a leer cada vez que la abres o vuelves a ella. Las apps web generadas antes de este cambio necesitan una actualización desde **Instalar** para activar la sincronización.
 
-**Crear acceso directo** mantiene el flujo de la pantalla de inicio. Las apps independientes aparecen en el listado de apps del teléfono y se desinstalan desde Android. Cada APK que generas se firma en ese dispositivo. Para reemplazarlo en el mismo teléfono, usa la misma URL y conserva el instalador y su clave.
+**Crear acceso directo con sesión de Arion** fija un icono en la pantalla de inicio sin generar un APK. Las apps independientes aparecen en el listado de apps del teléfono y se desinstalan desde Android. Cada APK que generas se firma en ese dispositivo. Para reemplazarlo en el mismo teléfono, usa la misma URL y conserva el instalador y su clave.
+
+En **Configuración** puedes escoger Brave Search, Google, DuckDuckGo, Qwant, Bing o Startpage, con una selección separada para incógnito. Las pestañas normales y sus grupos se restauran al volver a abrir Arion. **Extensiones integradas** reúne el bloqueo de anuncios, las listas de filtros, el control de ventanas emergentes, el modo oscuro de páginas, lectura y traducción. Android WebView admite estas herramientas integradas y requiere otro motor para usar extensiones de Chrome Web Store.
 
 Desde la barra inferior puedes ir a **Inicio**, favoritos, búsqueda, pestañas y el menú **⋮**. El menú reúne las herramientas del navegador, incluidas las pestañas de incógnito con un perfil separado cuando Android System WebView lo admite.
 
@@ -18,7 +22,7 @@ La app usa un filtro integrado de dominios. En **Listas de bloqueo** puedes impo
 
 ## APK y compilación
 
-[GitHub Actions](https://github.com/JohanCarrion1/instalador-PWA/actions?query=branch%3Ainstalador-android) publica el artefacto `Arion-pruebas` con `app-debug.apk`. La clave de esa compilación de pruebas se genera en el runner y puede variar entre ejecuciones.
+[GitHub Actions](https://github.com/JohanCarrion1/instalador-PWA/actions/workflows/build.yml) publica el artefacto `Arion-pruebas` con `app-debug.apk`. La clave de esa compilación de pruebas se genera en el runner y puede variar entre ejecuciones.
 
 La misma ejecución publica el artefacto `MiMo-Studio-prueba`, que abre la web oficial de MiMo Studio. Tanto las apps independientes como los accesos directos aplican el [ajuste de salto de línea de MiMo Studio Web 1.6](https://github.com/JohanCarrion1/xiomi-mimo/blob/eb2b8557a8a46454e3ed296d120ad0294ba664e9/android/res/raw/response_layout.css) a las respuestas del chat. Tiene su propio paquete y se puede instalar junto a la versión publicada de MiMo Studio.
 

@@ -8,9 +8,9 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
-    <!-- Para pedirle la sesión al navegador (Android 11+: visibilidad de paquetes) -->
+    <!-- Visibilidad de Arion para la sesión compartida y los niveles de zoom. -->
     <queries>
-        <provider android:authorities="com.johancarrion.instaladorpwa.seed" />
+        <package android:name="com.johancarrion.instaladorpwa" />
         <provider android:authorities="com.johancarrion.instaladorpwa.site-zoom" />
     </queries>
 
