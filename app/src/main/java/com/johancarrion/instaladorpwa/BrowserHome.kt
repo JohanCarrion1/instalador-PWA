@@ -47,7 +47,7 @@ internal class BrowserHome(context: Context, private val open: (String) -> Unit)
         }
         addView(ScrollView(context).apply {
             isFillViewport = true
-            addView(content, ScrollView.LayoutParams(MATCH, WRAP))
+            addView(content, FrameLayout.LayoutParams(MATCH, WRAP))
         }, LayoutParams(MATCH, MATCH))
     }
 
