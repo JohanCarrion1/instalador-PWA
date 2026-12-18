@@ -12,31 +12,30 @@
 namespace endpoint_client::internal {
 
 template <typename>
-inline constexpr bool kIsResponseWithoutBodies = false;
+inline constexpr bool kIsJSONResponse = false;
 
-// A response without bodies is a Response<> with no body types.
-template <>
-inline constexpr bool kIsResponseWithoutBodies<Response<>> = true;
+template <IsJSONResponseBody SuccessBody, IsJSONResponseBody ErrorBody>
+inline constexpr bool kIsJSONResponse<Response<SuccessBody, ErrorBody>> = true;
 
+// A JSON response is a Response<> whose bodies are JSON response bodies.
 template <typename Response>
-concept IsResponseWithoutBodies = kIsResponseWithoutBodies<Response>;
+concept IsJSONResponse = kIsJSONResponse<Response>;
 
 template <typename>
-inline constexpr bool kIsResponseWithBodies = false;
+inline constexpr bool kIsProtobufResponse = false;
 
-// A response with bodies is a Response<> with a success and an error response
-// body.
-template <IsResponseBody SuccessBody, IsResponseBody ErrorBody>
-inline constexpr bool kIsResponseWithBodies<Response<SuccessBody, ErrorBody>> =
+template <IsProtobufResponseBody SuccessBody, IsProtobufResponseBody ErrorBody>
+inline constexpr bool kIsProtobufResponse<Response<SuccessBody, ErrorBody>> =
     true;
 
+// A Protobuf response is a Response<> whose bodies are Protobuf response
+// bodies.
 template <typename Response>
-concept IsResponseWithBodies = kIsResponseWithBodies<Response>;
+concept IsProtobufResponse = kIsProtobufResponse<Response>;
 
-// A response is either a response without bodies or a response with bodies.
+// A response is either a JSON response or a Protobuf response.
 template <typename Response>
-concept IsResponse =
-    IsResponseWithoutBodies<Response> || IsResponseWithBodies<Response>;
+concept IsResponse = IsJSONResponse<Response> || IsProtobufResponse<Response>;
 
 }  // namespace endpoint_client::internal
 

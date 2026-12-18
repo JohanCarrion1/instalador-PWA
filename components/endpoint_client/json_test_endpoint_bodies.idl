@@ -5,11 +5,9 @@
 
 // Schemas for JSON bodies used by test endpoints.
 namespace endpoint_client {
-  dictionary JSONNonEmptyRequestBody {
+  dictionary JSONRequestBody {
     DOMString request;
   };
-
-  dictionary JSONEmptyRequestBody {};
 
   dictionary JSONSuccessBody {
     DOMString success;

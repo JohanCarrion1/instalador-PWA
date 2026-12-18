@@ -248,7 +248,7 @@ public class WindowProtection {
           UIView.animate(
             withDuration: 0.1,
             animations: { [self] in
-              self.lockedViewController.view.alpha = 0.0
+              lockedViewController.view.alpha = 0.0
             },
             completion: { [self] _ in
               isVisible = false

@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/views/tabs/dragging/tab_drag_controller.cc b/chrome/browser/ui/views/tabs/dragging/tab_drag_controller.cc
-index 3eb08decc97b3e75e53f5890c7454736f2c3683f..a0c27b6b412b346b488354f7ca4af18c306a1cc0 100644
+index b486175d412dc6fa80e56c97c4a32911bf45ce99..efd5c4b7dfa74959cb7a0643af57e9d617563173 100644
 --- a/chrome/browser/ui/views/tabs/dragging/tab_drag_controller.cc
 +++ b/chrome/browser/ui/views/tabs/dragging/tab_drag_controller.cc
-@@ -1579,7 +1579,13 @@ void TabDragController::AttachToNewContext(
+@@ -1592,7 +1592,13 @@ void TabDragController::AttachToNewContext(
  
        const bool pinned = detached_tab_collection->get()->pinned_;
  

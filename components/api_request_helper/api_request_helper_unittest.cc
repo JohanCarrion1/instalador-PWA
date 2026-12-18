@@ -7,15 +7,12 @@
 
 #include <memory>
 #include <optional>
-#include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
-#include "base/run_loop.h"
 #include "base/test/bind.h"
+#include "base/test/mock_callback.h"
 #include "base/test/task_environment.h"
-#include "base/test/test_future.h"
 #include "base/test/values_test_util.h"
 #include "base/values.h"
 #include "net/base/load_flags.h"
@@ -34,6 +31,10 @@ using base::test::ParseJson;
 namespace api_request_helper {
 
 namespace {
+
+MATCHER_P(MatchesAPIRequestResult, request_result, "") {
+  return arg == *request_result;
+}
 
 std::optional<std::string> ConversionCallback(
     const std::string& expected_raw_response,
@@ -109,14 +110,15 @@ class ApiRequestHelperUnitTest : public testing::Test {
     APIRequestResult expected_result(
         expected_http_code, expected_value_body.Clone(),
         {{"content-type", "text/html"}}, expected_error_code, network_url);
-    base::test::TestFuture<APIRequestResult> future;
+    base::MockCallback<APIRequestHelper::ResultCallback> callback;
+    EXPECT_CALL(callback, Run(MatchesAPIRequestResult(&expected_result)));
 
     SetInterceptor("POST", network_url, server_raw_response, enable_cache);
     api_request_helper_->Request(
-        "POST", network_url, "", "application/json", future.GetCallback(), {},
+        "POST", network_url, "", "application/json", callback.Get(), {},
         APIRequestOptions(false, enable_cache, -1u, std::nullopt),
         std::move(conversion_callback));
-    EXPECT_EQ(future.Take(), expected_result);
+    task_environment_.RunUntilIdle();
   }
 
   void SendMessageSSEJSON(std::string_view string_piece,
@@ -215,40 +217,44 @@ TEST_F(ApiRequestHelperUnitTest, EnableCache) {
 }
 
 TEST_F(ApiRequestHelperUnitTest, URLLoaderHandlerParsing) {
-  base::test::TestFuture<ValueOrError> future;
-  SendMessageSSE("data: [DONE]", future.GetRepeatingCallback());
-  ValueOrError result = future.Take();
-  ASSERT_TRUE(result.has_value());
-  ASSERT_TRUE(result->is_string());
-  EXPECT_EQ("data: [DONE]", result->GetString());
+  base::RunLoop run_loop;
+  SendMessageSSE("data: [DONE]",
+                 base::BindRepeating(
+                     [](base::RunLoop* run_loop, ValueOrError result) {
+                       EXPECT_EQ("data: [DONE]", result->GetString());
+                       run_loop->Quit();
+                     },
+                     &run_loop));
+  run_loop.Run();
 }
 
 TEST_F(ApiRequestHelperUnitTest, SSEJsonParsing) {
-  base::test::TestFuture<ValueOrError> future;
+  base::RunLoop run_loop;
   SendMessageSSEJSON(
       "data: {\"completion\": \" Hello there!\", \"stop\": null}\n\n",
-      future.GetRepeatingCallback());
-  {
-    ValueOrError result = future.Take();
-    ASSERT_TRUE(result.has_value());
-    ASSERT_TRUE(result->is_dict());
-    const std::string* completion = result->GetDict().FindString("completion");
-    ASSERT_TRUE(completion);
-    EXPECT_EQ(" Hello there!", *completion);
-  }
+      base::BindRepeating(
+          [](base::RunLoop* run_loop, ValueOrError result) {
+            const std::string* completion =
+                result->GetDict().FindString("completion");
+            EXPECT_EQ(" Hello there!", *completion);
+            run_loop->Quit();
+          },
+          &run_loop));
+  run_loop.Run();
 
+  base::RunLoop run_loop2;
   SendMessageSSEJSON(
       "data: {\"completion\": \" Hello there! How are you?\", \"stop\": "
       "null}\n\n",
-      future.GetRepeatingCallback());
-  {
-    ValueOrError result = future.Take();
-    ASSERT_TRUE(result.has_value());
-    ASSERT_TRUE(result->is_dict());
-    const std::string* completion = result->GetDict().FindString("completion");
-    ASSERT_TRUE(completion);
-    EXPECT_EQ(" Hello there! How are you?", *completion);
-  }
+      base::BindRepeating(
+          [](base::RunLoop* run_loop, ValueOrError result) {
+            const std::string* completion =
+                result->GetDict().FindString("completion");
+            EXPECT_EQ(" Hello there! How are you?", *completion);
+            run_loop->Quit();
+          },
+          &run_loop2));
+  run_loop2.Run();
 
   // This test verifies that the callback is not called when the response is
   // "[DONE]".
@@ -391,18 +397,21 @@ TEST_F(ApiRequestHelperUnitTest, SSE400WithJsonErrorBody) {
                  R"({"error":{"type":1234,"message":"bad"}})", false,
                  net::HTTP_BAD_REQUEST, "application/json");
 
-  base::test::TestFuture<APIRequestResult> future;
+  base::RunLoop run_loop;
   api_request_helper_->RequestSSE(
       "POST", GURL("http://localhost/"), "", "application/json",
       base::BindRepeating([](ValueOrError) { ADD_FAILURE(); }),
-      future.GetCallback(), {}, {});
-  APIRequestResult result = future.Take();
-  EXPECT_FALSE(result.Is2XXResponseCode());
-  EXPECT_EQ(result.response_code(), 400);
-  ASSERT_TRUE(result.value_body().is_dict());
-  const auto* error = result.value_body().GetDict().FindDict("error");
-  ASSERT_TRUE(error);
-  EXPECT_EQ(error->FindInt("type"), std::optional<int>(1234));
+      base::BindLambdaForTesting([&](APIRequestResult result) {
+        EXPECT_FALSE(result.Is2XXResponseCode());
+        EXPECT_EQ(result.response_code(), 400);
+        ASSERT_TRUE(result.value_body().is_dict());
+        const auto* error = result.value_body().GetDict().FindDict("error");
+        ASSERT_TRUE(error);
+        EXPECT_EQ(error->FindInt("type"), std::optional<int>(1234));
+        run_loop.Quit();
+      }),
+      {}, {});
+  run_loop.Run();
 }
 
 }  // namespace api_request_helper

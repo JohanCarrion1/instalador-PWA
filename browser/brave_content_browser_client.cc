@@ -63,10 +63,10 @@
 #include "brave/components/brave_search/common/brave_search_default.mojom.h"
 #include "brave/components/brave_search/common/brave_search_fallback.mojom.h"
 #include "brave/components/brave_search/common/brave_search_utils.h"
+#include "brave/components/brave_shields/content/browser/ad_block_engine_wrapper.h"
+#include "brave/components/brave_shields/content/browser/ad_block_service.h"
 #include "brave/components/brave_shields/content/browser/brave_shields_util.h"
 #include "brave/components/brave_shields/content/browser/domain_block_navigation_throttle.h"
-#include "brave/components/brave_shields/core/browser/ad_block_engine_wrapper.h"
-#include "brave/components/brave_shields/core/browser/ad_block_service.h"
 #include "brave/components/brave_shields/core/browser/brave_shields_settings_service.h"
 #include "brave/components/brave_shields/core/common/brave_shield_constants.h"
 #include "brave/components/brave_shields/core/common/features.h"
@@ -162,6 +162,7 @@
 #include "third_party/blink/public/mojom/webpreferences/web_preferences.mojom.h"
 #include "third_party/widevine/cdm/buildflags.h"
 #include "ui/base/l10n/l10n_util.h"
+#include "ui/base/mojom/window_open_disposition.mojom.h"
 #include "ui/webui/resources/cr_components/color_change_listener/color_change_listener.mojom.h"
 #include "url/origin.h"
 
@@ -196,6 +197,7 @@
 #endif
 
 #if BUILDFLAG(ENABLE_BRAVE_REWARDS)
+#include "brave/browser/brave_rewards/rewards_service_factory.h"
 #include "brave/browser/ui/webui/brave_rewards/rewards_page_ui.h"
 #include "brave/components/brave_rewards/content/rewards_protocol_navigation_throttle.h"
 #if !BUILDFLAG(IS_ANDROID)
@@ -356,9 +358,7 @@ using extensions::ChromeContentBrowserClientExtensionsPart;
 #endif
 
 #if BUILDFLAG(ENABLE_PSST)
-#include "brave/browser/psst/psst_log_receiver.h"
 #include "brave/browser/ui/webui/psst/brave_psst_dialog_ui.h"
-#include "brave/components/psst/core/common/features.h"
 #include "brave/components/psst/core/common/psst_ui_common.mojom-shared.h"
 #endif
 
@@ -386,10 +386,8 @@ using extensions::ChromeContentBrowserClientExtensionsPart;
 #include "brave/browser/ui/webui/brave_wallet/wallet_page/wallet_page_ui.h"
 #if !BUILDFLAG(IS_ANDROID)
 #include "brave/browser/ui/webui/brave_wallet/ledger/ledger_ui.h"
-#include "brave/browser/ui/webui/brave_wallet/polkadot/polkadot_ui.h"
 #include "brave/browser/ui/webui/brave_wallet/wallet_panel/wallet_panel_ui.h"
 #include "brave/components/brave_wallet/common/ledger_bridge.mojom.h"
-#include "brave/components/brave_wallet/common/polkadot_bridge.mojom.h"
 #endif
 #if BUILDFLAG(ENABLE_SNAP)
 #include "brave/browser/ui/webui/brave_wallet/snaps_container/snaps_container_ui.h"
@@ -685,16 +683,6 @@ void BraveContentBrowserClient::
       &cosmetic_filters::CosmeticFiltersTabHelper::BindCosmeticFiltersHandler,
       &render_frame_host));
 
-#if BUILDFLAG(ENABLE_PSST)
-  // Only the PSST isolated world ever asks for this, and entries are dropped
-  // when the profile has no log service (off-the-record).
-  if (base::FeatureList::IsEnabled(psst::features::kEnablePsst)) {
-    associated_registry.AddInterface<psst::mojom::PsstLogSink>(
-        base::BindRepeating(&psst::PsstLogReceiver::BindPsstLogSink,
-                            &render_frame_host));
-  }
-#endif  // BUILDFLAG(ENABLE_PSST)
-
   ChromeContentBrowserClient::
       RegisterAssociatedInterfaceBindersForRenderFrameHost(render_frame_host,
                                                            associated_registry);
@@ -939,8 +927,6 @@ void BraveContentBrowserClient::RegisterUntrustedWebUIInterfaceBrokers(
     registry.ForWebUI<ledger::UntrustedLedgerUI>()
         .Add<brave_wallet::mojom::LedgerBridgeUIHandler>();
   }
-  registry.ForWebUI<polkadot::UntrustedPolkadotUI>()
-      .Add<brave_wallet::mojom::PolkadotBridgeUIHandler>();
 #endif
 }
 
@@ -1021,7 +1007,7 @@ bool BraveContentBrowserClient::CanCreateWindow(
     const GURL& target_url,
     const content::Referrer& referrer,
     const std::string& frame_name,
-    WindowOpenDisposition disposition,
+    ui::mojom::WindowOpenDisposition disposition,
     const blink::mojom::WindowFeatures& features,
     bool user_gesture,
     bool opener_suppressed,
@@ -1658,7 +1644,11 @@ void BraveContentBrowserClient::CreateThrottlesForNavigation(
 #if BUILDFLAG(ENABLE_BRAVE_REWARDS)
   // inserting the navigation throttle at the fist position before any java
   // navigation happens
-  brave_rewards::RewardsProtocolNavigationThrottle::MaybeCreateAndAdd(registry);
+  brave_rewards::RewardsProtocolNavigationThrottle::MaybeCreateAndAdd(
+      registry, brave_rewards::RewardsServiceFactory::GetForProfile(
+                    Profile::FromBrowserContext(registry.GetNavigationHandle()
+                                                    .GetWebContents()
+                                                    ->GetBrowserContext())));
 #endif
 
   ChromeContentBrowserClient::CreateThrottlesForNavigation(registry);

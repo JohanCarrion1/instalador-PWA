@@ -12,20 +12,19 @@
 #include <vector>
 
 #include "base/containers/span.h"
+#include "brave/browser/ui/brave_browser_window.h"
 #include "brave/browser/ui/tabs/brave_tab_prefs.h"
 #include "brave/browser/ui/tabs/brave_tree_tab_strip_collection_delegate.h"
-#include "brave/browser/ui/tabs/public/tab_cycling_controller.h"
 #include "brave/browser/ui/tabs/tree_tab_model.h"
 #include "brave/components/tabs/public/brave_tab_strip_collection.h"
 #include "brave/components/tabs/public/tree_tab_node.h"
 #include "brave/components/tabs/public/tree_tab_node_tab_collection.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/browser_window.h"
 #include "chrome/browser/ui/tabs/features.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_delegate.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
-#include "chrome/common/pref_names.h"
 #include "components/prefs/pref_service.h"
-#include "components/tabs/public/tab_interface.h"
 #include "components/tabs/public/tab_strip_collection.h"
 #include "components/tabs/public/unpinned_tab_collection.h"
 #include "content/public/browser/web_contents.h"
@@ -45,17 +44,10 @@ BraveTabStripModel::BraveTabStripModel(
         brave_tabs::kTreeTabsEnabled, profile->GetPrefs(),
         base::BindRepeating(&BraveTabStripModel::OnTreeTabRelatedPrefChanged,
                             base::Unretained(this)));
-    if (tabs::IsUpstreamVerticalTabsForceEnabled()) {
-      upstream_vertical_tabs_enabled_.Init(
-          prefs::kVerticalTabsEnabled, profile->GetPrefs(),
-          base::BindRepeating(&BraveTabStripModel::OnTreeTabRelatedPrefChanged,
-                              base::Unretained(this)));
-    } else {
-      brave_vertical_tabs_enabled_.Init(
-          brave_tabs::kVerticalTabsEnabled, profile->GetPrefs(),
-          base::BindRepeating(&BraveTabStripModel::OnTreeTabRelatedPrefChanged,
-                              base::Unretained(this)));
-    }
+    vertical_tabs_enabled_.Init(
+        brave_tabs::kVerticalTabsEnabled, profile->GetPrefs(),
+        base::BindRepeating(&BraveTabStripModel::OnTreeTabRelatedPrefChanged,
+                            base::Unretained(this)));
     OnTreeTabRelatedPrefChanged();
   }
 }
@@ -149,6 +141,14 @@ void BraveTabStripModel::SelectMRUTab(TabRelativeDirection direction,
   }
 
   if (mru_cycle_list_.empty()) {
+    // Start cycling
+
+    BrowserWindow* browser_window =
+        BrowserWindow::FindBrowserWindowWithWebContents(GetWebContentsAt(0));
+    if (!browser_window) {
+      return;
+    }
+
     // Create a list of tab indexes sorted by time of last activation
     for (int i = 0; i < count(); ++i) {
       mru_cycle_list_.push_back(i);
@@ -160,10 +160,9 @@ void BraveTabStripModel::SelectMRUTab(TabRelativeDirection direction,
                        GetWebContentsAt(b)->GetLastActiveTimeTicks();
               });
 
-    // WebUI browser windows have no tab cycling controller.
-    if (auto* controller = TabCyclingController::From(
-            GetTabAtIndex(0)->GetBrowserWindowInterface())) {
-      controller->Start();
+    // Tell the cycling controller that we start cycling to handle tabs keys
+    if (auto* brave_browser_window = BraveBrowserWindow::From(browser_window)) {
+      brave_browser_window->StartTabCycling();
     }
   }
 
@@ -203,16 +202,7 @@ void BraveTabStripModel::CloseTabs(base::span<int> indices,
 }
 
 void BraveTabStripModel::OnTreeTabRelatedPrefChanged() {
-  const bool should_build_tree_tabs =
-      *tree_tabs_enabled_ && (tabs::IsUpstreamVerticalTabsForceEnabled()
-                                  ? *upstream_vertical_tabs_enabled_
-                                  : *brave_vertical_tabs_enabled_);
-  // Either vertical tabs pref can change without changing the result.
-  if (should_build_tree_tabs == !!tree_tab_model_) {
-    return;
-  }
-
-  if (should_build_tree_tabs) {
+  if (*tree_tabs_enabled_ && *vertical_tabs_enabled_) {
     BuildTreeTabs();
   } else {
     FlattenTreeTabs();
@@ -253,10 +243,6 @@ void BraveTabStripModel::BuildTreeTabs() {
   contents_data()->SetDelegate(
       std::make_unique<BraveTreeTabStripCollectionDelegate>(
           *contents_data(), tree_tab_model_->GetWeakPtr()));
-
-  auto change = TreeTabChange(TreeTabChange::kTreeInitialized,
-                              tree_tab::TreeTabNodeId::CreateEmpty(), nullptr);
-  observers_.Notify(&TabStripModelObserver::OnTreeTabChanged, change);
 }
 
 void BraveTabStripModel::FlattenTreeTabs() {
@@ -272,10 +258,6 @@ void BraveTabStripModel::FlattenTreeTabs() {
   tree_tab_node_moved_subscription_.reset();
   tree_tab_node_children_changed_subscription_.reset();
   tree_tab_model_.reset();
-
-  auto change = TreeTabChange(TreeTabChange::kTreeDestroyed,
-                              tree_tab::TreeTabNodeId::CreateEmpty(), nullptr);
-  observers_.Notify(&TabStripModelObserver::OnTreeTabChanged, change);
 }
 
 void BraveTabStripModel::NotifyTreeTabNodeCreated(

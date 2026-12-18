@@ -29,7 +29,7 @@ import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.FrameLayout;
+import android.view.WindowManager;
 import android.widget.ImageView;
 import android.widget.TextView;
 
@@ -165,7 +165,6 @@ import org.chromium.chrome.browser.notifications.permissions.NotificationPermiss
 import org.chromium.chrome.browser.notifications.retention.RetentionNotificationUtil;
 import org.chromium.chrome.browser.ntp.BraveFreshNtpHelper;
 import org.chromium.chrome.browser.ntp.NewTabPageManager;
-import org.chromium.chrome.browser.omaha.BraveUpdateStatusHelper;
 import org.chromium.chrome.browser.onboarding.OnboardingPrefManager;
 import org.chromium.chrome.browser.onboarding.v2.HighlightDialogFragment;
 import org.chromium.chrome.browser.playlist.PlaylistHostActivity;
@@ -442,19 +441,17 @@ public abstract class BraveActivity extends ChromeActivity
 
         executeInitSafeBrowsing(0);
 
-        if (!isUpstreamInAppUpdateFlowEnabled()) {
-            if (mAppUpdateManager == null) {
-                mAppUpdateManager = AppUpdateManagerFactory.create(BraveActivity.this);
-            }
-            mAppUpdateManager
-                    .getAppUpdateInfo()
-                    .addOnSuccessListener(
-                            appUpdateInfo -> {
-                                if (appUpdateInfo.installStatus() == InstallStatus.DOWNLOADED) {
-                                    completeUpdateSnackbar();
-                                }
-                            });
+        if (mAppUpdateManager == null) {
+            mAppUpdateManager = AppUpdateManagerFactory.create(BraveActivity.this);
         }
+        mAppUpdateManager
+                .getAppUpdateInfo()
+                .addOnSuccessListener(
+                        appUpdateInfo -> {
+                            if (appUpdateInfo.installStatus() == InstallStatus.DOWNLOADED) {
+                                completeUpdateSnackbar();
+                            }
+                        });
         // Executes Leo voice prompt if it was triggered from quick search app widget
         maybeExecuteLeoVoicePrompt();
 
@@ -493,6 +490,18 @@ public abstract class BraveActivity extends ChromeActivity
             @Nullable Bundle menuItemData,
             @Nullable MotionEventInfo triggeringMotion) {
         final Tab currentTab = getActivityTab();
+        if (id == R.id.arion_install_web_app) {
+            if (currentTab == null || currentTab.isIncognito()) return false;
+            final GURL url = currentTab.getUrl();
+            if (!"http".equals(url.getScheme()) && !"https".equals(url.getScheme())) {
+                return false;
+            }
+            final Intent installer = new Intent(Intent.ACTION_SEND);
+            installer.setClassName(getPackageName(), "com.johancarrion.instaladorpwa.MainActivity");
+            installer.putExtra(Intent.EXTRA_TEXT, url.getSpec());
+            startActivity(installer);
+            return true;
+        }
         // Handle items replaced by Brave.
         if (id == R.id.reload_menu_id) {
             setComesFromNewTab(true);
@@ -1526,9 +1535,7 @@ public abstract class BraveActivity extends ChromeActivity
             BraveMultiWindowUtils.setCheckUpgradeEnableMultiWindows(true);
         }
 
-        if (isUpstreamInAppUpdateFlowEnabled()) {
-            checkAppUpdateForUpstreamFlow();
-        } else if (System.currentTimeMillis()
+        if (System.currentTimeMillis()
                 > ChromeSharedPreferences.getInstance()
                         .readLong(BravePreferenceKeys.BRAVE_IN_APP_UPDATE_TIMING, 0)) {
             checkAppUpdate();
@@ -1561,7 +1568,7 @@ public abstract class BraveActivity extends ChromeActivity
                                 removeQuickActionSearchEnginesView();
                             } else {
                                 if (getBraveToolbarLayout().isUrlBarFocused()
-                                        && KeyboardUtils.isAndroidSoftKeyboardShowing(urlBar)) {
+                                        && KeyboardUtils.isAndroidSoftKeyboardVisible(urlBar)) {
                                     View rootView = findViewById(android.R.id.content);
                                     Rect r = new Rect();
                                     rootView.getWindowVisibleDisplayFrame(r);
@@ -1697,10 +1704,6 @@ public abstract class BraveActivity extends ChromeActivity
                         BravePreferenceKeys.BRAVE_IN_APP_UPDATE_TIMING, calendar.getTimeInMillis());
     }
 
-    private static boolean isUpstreamInAppUpdateFlowEnabled() {
-        return ChromeFeatureList.isEnabled(ChromeFeatureList.IN_APP_UPDATE_FLOW);
-    }
-
     private void completeUpdateSnackbar() {
         Snackbar snackbar =
                 Snackbar.make(
@@ -1757,37 +1760,7 @@ public abstract class BraveActivity extends ChromeActivity
                 });
     }
 
-    // Flexible updates are handled by upstream's InAppUpdateController.
-    private void checkAppUpdateForUpstreamFlow() {
-        mAppUpdateManager = AppUpdateManagerFactory.create(BraveActivity.this);
-        mAppUpdateManager
-                .getAppUpdateInfo()
-                .addOnSuccessListener(
-                        appUpdateInfo -> {
-                            int availability = appUpdateInfo.updateAvailability();
-                            if (availability == UpdateAvailability.UPDATE_NOT_AVAILABLE) {
-                                BraveUpdateStatusHelper.clearLatestVersion();
-                                return;
-                            }
-                            if (availability != UpdateAvailability.UPDATE_AVAILABLE) return;
-
-                            BraveUpdateStatusHelper.setLatestVersionCode(
-                                    appUpdateInfo.availableVersionCode());
-                            if (appUpdateInfo.updatePriority() >= 4 /* high priority */
-                                    && appUpdateInfo.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE)
-                                    && System.currentTimeMillis()
-                                            > ChromeSharedPreferences.getInstance()
-                                                    .readLong(
-                                                            BravePreferenceKeys
-                                                                    .BRAVE_IN_APP_UPDATE_TIMING,
-                                                            0)) {
-                                startAppUpdateFlow(appUpdateInfo, AppUpdateType.IMMEDIATE);
-                            }
-                        });
-    }
-
     private void startAppUpdateFlow(AppUpdateInfo appUpdateInfo, int appUpdateType) {
-        if (isActivityFinishingOrDestroyed()) return;
         try {
             mAppUpdateManager.startUpdateFlowForResult(
                     appUpdateInfo, appUpdateType, BraveActivity.this, 1);
@@ -3204,20 +3177,25 @@ public abstract class BraveActivity extends ChromeActivity
                 new QuickSearchEnginesViewAdapter(searchEngines, this);
         recyclerView.setAdapter(adapter);
         if (mQuickSearchEnginesView.getParent() == null) {
-            ViewGroup rootView = findViewById(android.R.id.content);
-            FrameLayout.LayoutParams params =
-                    new FrameLayout.LayoutParams(
-                            FrameLayout.LayoutParams.MATCH_PARENT,
-                            FrameLayout.LayoutParams.WRAP_CONTENT);
+            WindowManager.LayoutParams params =
+                    new WindowManager.LayoutParams(
+                            WindowManager.LayoutParams.MATCH_PARENT,
+                            WindowManager.LayoutParams.WRAP_CONTENT,
+                            WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+                            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                            WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
             params.gravity = Gravity.BOTTOM;
-            params.bottomMargin = keypadHeight; // Position the view above the keyboard
-            rootView.addView(mQuickSearchEnginesView, params);
+            params.y = keypadHeight; // Position the view above the keyboard
+
+            WindowManager windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+            windowManager.addView(mQuickSearchEnginesView, params);
         }
     }
 
     public void removeQuickActionSearchEnginesView() {
         if (mQuickSearchEnginesView != null && mQuickSearchEnginesView.getParent() != null) {
-            ((ViewGroup) mQuickSearchEnginesView.getParent()).removeView(mQuickSearchEnginesView);
+            WindowManager windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+            windowManager.removeView(mQuickSearchEnginesView);
             mQuickSearchEnginesView = null;
         }
     }

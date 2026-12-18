@@ -137,9 +137,8 @@ class BraveClassVisitor extends ClassVisitor {
                 mDeleteMethods.entrySet()) {
             String className = entry.getKey();
             ArrayList<String> methodNames = entry.getValue();
-            if (mName.contains(className) && methodNames.contains(methodName)) {
-                return true;
-            }
+            return mName.contains(className) &&
+                   methodNames.contains(methodName);
         }
 
         return false;

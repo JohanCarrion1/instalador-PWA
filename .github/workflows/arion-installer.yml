@@ -1,0 +1,48 @@
+name: Verificar instalador Android
+
+on:
+  push:
+    branches: [codex/arion-brave-android]
+    paths:
+      - arion-installer/**
+      - .github/workflows/arion-installer.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: arion-installer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Probar el generador y preparar bibliotecas
+        run: gradle :apkkit:test :core:testDebugUnitTest :installer:stageForChromium --no-daemon --stacktrace
+      - name: Verificar entradas para Chromium
+        run: |
+          files=installer/build/chromium
+          jar tf "$files/arion-installer.jar" | grep -F 'com/johancarrion/instaladorpwa/MainActivity.class'
+          jar tf "$files/arion-apkkit.jar" | grep -F 'com/johancarrion/apkkit/ApkBuilder.class'
+          jar tf "$files/arion-apksig.jar" | grep -F 'com/android/apksig/ApkSigner.class'
+          unzip -t "$files/arion-pwa-template.apk"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for apk in apkkit/build/test-out/*.apk; do
+            "$BT/aapt2" dump badging "$apk" | grep -E '^package:|^launchable-activity:'
+            "$BT/zipalign" -c 4 "$apk"
+            "$BT/apksigner" verify --verbose --min-sdk-version 26 "$apk"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Arion-installer-chromium
+          path: arion-installer/installer/build/chromium/
+          if-no-files-found: error

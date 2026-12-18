@@ -1,3 +1,19 @@
+<activity
+    android:name="com.johancarrion.instaladorpwa.MainActivity"
+    android:exported="false"
+    android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+    android:windowSoftInputMode="adjustResize"/>
+
+<provider
+    android:name="com.johancarrion.instaladorpwa.ArionApkProvider"
+    android:authorities="{{ manifest_package }}.generated-apks"
+    android:exported="false"
+    android:grantUriPermissions="true">
+    <meta-data
+        android:name="android.support.FILE_PROVIDER_PATHS"
+        android:resource="@xml/arion_generated_apks"/>
+</provider>
+
 <receiver android:name="org.chromium.chrome.browser.notifications.retention.RetentionNotificationPublisher"
     android:exported="false">
 </receiver>

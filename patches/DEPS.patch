@@ -1,12 +1,12 @@
 diff --git a/DEPS b/DEPS
-index b35a8409181b8861279ee465e6084c459ecc1c45..35a75659357dcb488f40ef0dc471c9ffd00d1722 100644
+index 28fd564cb21d0747a8b448ce59fb72045f32912d..14e6d89a9d759db0ff59c91a78b0b73965fb9a9f 100644
 --- a/DEPS
 +++ b/DEPS
-@@ -4342,7 +4342,7 @@ hooks = [
+@@ -4298,7 +4298,7 @@ hooks = [
      # Update the Mac toolchain if necessary.
      'name': 'mac_toolchain',
      'pattern': '.',
--    'condition': 'checkout_mac or checkout_ios',
+-    'condition': 'checkout_mac or (checkout_ios and host_os == "mac")',
 +    'condition': 'False',
      'action': ['python3', 'src/build/mac_toolchain.py'],
    },

@@ -60,7 +60,6 @@ class BrowserNavigationHelper {
       folder: bvc.bookmarkManager.lastVisitedFolder(),
       bookmarkManager: bvc.bookmarkManager,
       bookmarkImporter: BookmarkImporterFactory.get(profile: bvc.profileController.profile),
-      bookmarkExporter: .init(profile: bvc.profileController.profile),
       isPrivateBrowsing: bvc.privateBrowsingManager.isPrivateBrowsing
     )
     vc.toolbarUrlActionsDelegate = bvc

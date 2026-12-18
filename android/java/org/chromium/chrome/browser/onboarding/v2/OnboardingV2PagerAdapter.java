@@ -12,6 +12,7 @@ import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentPagerAdapter;
 
 import org.chromium.chrome.browser.onboarding.v2.HighlightDialogFragment.HighlightDialogListener;
+import org.chromium.chrome.browser.onboarding.OnboardingPrefManager;
 
 public class OnboardingV2PagerAdapter extends FragmentPagerAdapter {
 
@@ -34,7 +35,11 @@ public class OnboardingV2PagerAdapter extends FragmentPagerAdapter {
 
     @Override
     public int getCount() {
-        return OnboardingV2Fragment.getPageCount();
+        if (OnboardingPrefManager.getInstance().isBraveStatsEnabled()) {
+            return 3;
+        } else {
+            return 4;
+        }
     }
 
     public void setHighlightListener(HighlightDialogListener highlightDialogListener) {

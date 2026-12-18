@@ -6,7 +6,6 @@
 #include "brave/browser/misc_metrics/captcha_metrics.h"
 
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 
@@ -189,15 +188,12 @@ class CaptchaMetricsBrowserTest : public CaptchaMetricsBrowserTestBase {
         base::test::RunUntil([&] { return load_counter.count() == 1; }));
   }
 
-  std::optional<int> GetRecordedCloudflareCount() {
+  int GetRecordedCloudflareCount() {
     const base::DictValue* cloudflare =
         g_browser_process->local_state()
             ->GetDict(kMiscMetricsCaptchaDictionaryPref)
             .FindDict("cloudflare");
-    if (!cloudflare) {
-      return std::nullopt;
-    }
-    return cloudflare->FindInt("total");
+    return cloudflare ? cloudflare->FindInt("total").value_or(0) : 0;
   }
 
  protected:

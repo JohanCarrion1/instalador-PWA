@@ -12,30 +12,28 @@
 namespace endpoint_client::internal {
 
 template <typename>
-inline constexpr bool kIsRequestWithoutBody = false;
+inline constexpr bool kIsJSONRequest = false;
 
-// A request without a body is a Request<> with only an HTTP method.
-template <Method M>
-inline constexpr bool kIsRequestWithoutBody<Request<M>> = true;
+template <IsJSONRequestBody RequestBody, Method M>
+inline constexpr bool kIsJSONRequest<Request<RequestBody, M>> = true;
 
+// A JSON request is a Request<> whose body is a JSON request body.
 template <typename Request>
-concept IsRequestWithoutBody = kIsRequestWithoutBody<Request>;
+concept IsJSONRequest = kIsJSONRequest<Request>;
 
 template <typename>
-inline constexpr bool kIsRequestWithBody = false;
+inline constexpr bool kIsProtobufRequest = false;
 
-// A request with a body is a Request<> with a request body whose method allows
-// one.
-template <Method M, IsRequestBody RequestBody>
-  requires(MethodAllowsBody(M))
-inline constexpr bool kIsRequestWithBody<Request<M, RequestBody>> = true;
+template <IsProtobufRequestBody RequestBody, Method M>
+inline constexpr bool kIsProtobufRequest<Request<RequestBody, M>> = true;
 
+// A Protobuf request is a Request<> whose body is a Protobuf request body.
 template <typename Request>
-concept IsRequestWithBody = kIsRequestWithBody<Request>;
+concept IsProtobufRequest = kIsProtobufRequest<Request>;
 
-// A request is either a request without a body or a request with a body.
+// A request is either a JSON request or a Protobuf request.
 template <typename Request>
-concept IsRequest = IsRequestWithoutBody<Request> || IsRequestWithBody<Request>;
+concept IsRequest = IsJSONRequest<Request> || IsProtobufRequest<Request>;
 
 }  // namespace endpoint_client::internal
 

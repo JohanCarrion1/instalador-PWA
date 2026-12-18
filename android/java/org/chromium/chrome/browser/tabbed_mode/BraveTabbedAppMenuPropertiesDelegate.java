@@ -1047,6 +1047,23 @@ public class BraveTabbedAppMenuPropertiesDelegate extends TabbedAppMenuPropertie
         }
         putShareIconIntoIconRow(modelList);
 
+        final Tab installerTab = mActivityTabProvider.get();
+        if (installerTab != null && !installerTab.isIncognito()) {
+            final String scheme = installerTab.getUrl().getScheme();
+            if ("http".equals(scheme) || "https".equals(scheme)) {
+                modelList.add(
+                        new MVCListAdapter.ListItem(
+                                AppMenuItemType.STANDARD,
+                                AppMenuItemUtils.buildModelForStandardMenuItem(
+                                        mContext,
+                                        mAppMenuItemTheme,
+                                        R.id.arion_install_web_app,
+                                        R.string.arion_install_web_app_title,
+                                        0,
+                                        isMenuIconAtStart())));
+            }
+        }
+
         // Shred
         if (ChromeFeatureList.isEnabled(BraveFeatureList.BRAVE_SHRED)) {
             Tab tab = mActivityTabProvider.get();

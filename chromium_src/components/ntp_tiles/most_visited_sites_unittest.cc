@@ -27,18 +27,16 @@ TEST_F(MostVisitedSitesTest,
   most_visited_sites_->AddMostVisitedURLsObserver(&mock_observer_,
                                                   /*max_num_sites=*/3);
   VerifyAndClearExpectations();
-  EXPECT_TRUE(top_sites_callbacks_.empty());
+  CHECK(top_sites_callbacks_.empty());
 
   // Update by TopSites is propagated.
   EXPECT_CALL(*mock_top_sites_, GetMostVisitedURLs(_))
       .WillOnce(base::test::RunOnceCallback<0>(
           MostVisitedURLList{MakeMostVisitedURL(u"Site 2", "http://site2/")}));
-  base::RunLoop run_loop;
-  EXPECT_CALL(mock_observer_, OnURLsAvailable(_, _))
-      .WillOnce(base::test::RunOnceClosure(run_loop.QuitClosure()));
+  EXPECT_CALL(mock_observer_, OnURLsAvailable(_, _));
   mock_top_sites_->NotifyTopSitesChanged(
       history::TopSitesObserver::ChangeReason::MOST_VISITED);
-  run_loop.Run();
+  base::RunLoop().RunUntilIdle();
 }
 
 TEST_F(MostVisitedSitesTest,
@@ -53,14 +51,12 @@ TEST_F(MostVisitedSitesTest,
               MakeMostVisitedURL(u"Google", "http://www.google.com/")}));
   EXPECT_CALL(*mock_top_sites_, SyncWithHistory());
   std::map<SectionType, NTPTilesVector> sections;
-  base::RunLoop run_loop;
   EXPECT_CALL(mock_observer_, OnURLsAvailable(_, _))
-      .WillOnce(DoAll(SaveArg<1>(&sections),
-                      base::test::RunOnceClosure(run_loop.QuitClosure())));
+      .WillOnce(SaveArg<1>(&sections));
 
   most_visited_sites_->AddMostVisitedURLsObserver(&mock_observer_,
                                                   /*max_num_sites=*/6);
-  run_loop.Run();
+  base::RunLoop().RunUntilIdle();
   ASSERT_THAT(sections, Contains(Key(SectionType::PERSONALIZED)));
   EXPECT_THAT(sections.at(SectionType::PERSONALIZED),
               Contains(MatchesTile(u"Google", "http://www.google.com/",

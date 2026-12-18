@@ -20,11 +20,10 @@ typedef NS_ENUM(NSUInteger, BraveBookmarksExporterState) {
 };
 
 @class IOSBookmarkNode;
-@protocol ProfileBridge;
 
 OBJC_EXPORT
 @interface BraveBookmarksExporter : NSObject
-- (instancetype)initWithProfile:(id<ProfileBridge>)profile;
+- (instancetype)init;
 
 - (void)exportToFile:(NSString*)filePath
         withListener:(void (^)(BraveBookmarksExporterState))listener;

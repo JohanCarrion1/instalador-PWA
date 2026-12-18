@@ -200,7 +200,8 @@ export default function WebsiteToolsModal(props: Props) {
                   onPermissionChange={(permission) =>
                     conversation.api.conversationHandler.setContentToolPermission(
                       props.content.uuid,
-                      { ...tool, permission },
+                      tool.name,
+                      permission,
                     )
                   }
                 />

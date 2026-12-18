@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 565bd580ba6172469d31079a4e455eb05020488c..68c5c921c91f619004dec30827cb1d1b7bfaf7e5 100644
+index 1289aceab092fc63029505440315fb241c4f5c1c..0c4669aa6649e381ed390b6fc67c179b666951ca 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -9151,6 +9151,7 @@ base::FilePath ChromeContentBrowserClient::GetChildProcessPath(
+@@ -9292,6 +9292,7 @@ base::FilePath ChromeContentBrowserClient::GetChildProcessPath(
  
  bool ChromeContentBrowserClient::ShouldUseFirstPartyStorageKey(
      const url::Origin& origin) {

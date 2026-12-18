@@ -7,10 +7,9 @@ import type { ElementPickerAPI } from './element_picker_api'
 
 const NSSVG = 'http://www.w3.org/2000/svg'
 
-let pickerDiv: HTMLDivElement | null = null
-let styleDiv: HTMLStyleElement | null = null
-let shadowRoot: ShadowRoot | null = null
-let isMobile: boolean | null = null
+let pickerDiv: HTMLDivElement | null
+let shadowRoot: ShadowRoot | null
+let isMobile: boolean | null
 let btnCreateEnabledText: string
 let btnCreateDisabledText: string
 let btnShowRulesBoxText: string
@@ -289,9 +288,6 @@ const cssSelectorFromElement = (elem: Element): ElementSelectorBuilder => {
 }
 
 const elementPickerOnKeydown = (event: KeyboardEvent): void => {
-  if (!event.isTrusted) {
-    return
-  }
   if (event.key === 'Escape') {
     event.stopPropagation()
     event.preventDefault()
@@ -299,10 +295,7 @@ const elementPickerOnKeydown = (event: KeyboardEvent): void => {
   }
 }
 
-const elementPickerViewportChanged = (event: Event) => {
-  if (!event.isTrusted) {
-    return
-  }
+const elementPickerViewportChanged = () => {
   recalculateAndSendTargets(null)
 }
 
@@ -321,6 +314,7 @@ const attachElementPicker = () => {
   // "src" is a web accessible resource since the URI is chrome-extension://.
   // This ensures a malicious page cannot modify the iframe contents.
   pickerDiv = document.createElement('div')
+  pickerDiv.id = 'brave-element-picker'
   shadowRoot = pickerDiv.attachShadow({ mode: 'closed' })
 
   // It's a trusted content so it's safe to use innerHTML.
@@ -434,11 +428,14 @@ const recalculateAndSendTargets = (elems: Element[] | null) => {
 }
 
 const hideByCssSelector = (selector: string) => {
-  if (styleDiv === null) {
-    styleDiv = document.createElement('style')
-    document.head.appendChild(styleDiv)
+  const styleId = 'brave-content-picker-style'
+  let style = document.getElementById(styleId)
+  if (!style) {
+    style = document.createElement('style')
+    style.id = styleId
+    document.head.appendChild(style)
   }
-  styleDiv.innerText += `${selector} {display: none !important;}`
+  style.innerText += `${selector} {display: none !important;}`
 }
 
 interface SliderOptions {
@@ -911,7 +908,8 @@ export const showElementPicker = (
   api = platformApi
   template = pickerTemplate
 
-  if (pickerDiv !== null && document.contains(pickerDiv)) {
+  const active = document.getElementById('brave-element-picker')
+  if (active) {
     // Re-opening existing picker
     setMinimizeState(false)
     return

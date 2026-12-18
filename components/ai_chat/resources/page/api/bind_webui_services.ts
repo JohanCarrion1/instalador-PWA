@@ -28,11 +28,8 @@ export default function bindWebUiServices() {
   )
   serviceRemote
     .bindObserver(serviceObserverReceiver.$.bindNewPipeAndPassRemote())
-    .then(({ state, generationStates }) => {
+    .then(({ state }) => {
       aiChat.api.state.update(state)
-      aiChat.api.emitEvent('onConversationGenerationStateChanged', [
-        generationStates,
-      ])
     })
 
   const chatUIReceiver = new Mojom.ChatUIReceiver(aiChat.chatUIObserver)

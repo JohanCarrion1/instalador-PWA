@@ -20,7 +20,7 @@ namespace system_program {
 
 TEST(SolanaInstructionBuilderUnitTest, TransferSOL) {
   auto ins = Transfer("pubkey1", "pubkey2", 10000000);
-  ASSERT_TRUE(ins);
+  EXPECT_TRUE(ins);
   EXPECT_EQ(
       ins.value(),
       SolanaInstruction(
@@ -41,7 +41,7 @@ TEST(SolanaInstructionBuilderUnitTest, TransferSPLToken) {
   auto ins =
       TransferChecked("program", "source", "mint_address", "destination",
                       "authority", std::vector<std::string>(), 10000000, 2u);
-  ASSERT_TRUE(ins);
+  EXPECT_TRUE(ins);
   EXPECT_EQ(ins.value(),
             SolanaInstruction(
                 "program",
@@ -54,7 +54,7 @@ TEST(SolanaInstructionBuilderUnitTest, TransferSPLToken) {
   ins = TransferChecked(
       "program", "source", "mint_address", "destination", "authority",
       std::vector<std::string>({"signer1", "signer2"}), 10000000, 2u);
-  ASSERT_TRUE(ins);
+  EXPECT_TRUE(ins);
   EXPECT_EQ(ins.value(),
             SolanaInstruction(
                 "program",
@@ -68,7 +68,7 @@ TEST(SolanaInstructionBuilderUnitTest, TransferSPLToken) {
 
   ins = TransferChecked("program", "source", "mint_address", "destination",
                         "authority", std::vector<std::string>(), 1, 2);
-  ASSERT_TRUE(ins);
+  EXPECT_TRUE(ins);
   EXPECT_EQ(ins.value(),
             SolanaInstruction(
                 "program",

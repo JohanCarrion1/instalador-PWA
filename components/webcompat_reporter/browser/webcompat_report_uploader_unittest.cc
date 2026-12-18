@@ -47,10 +47,8 @@ class WebcompatReportUploaderUnitTest : public testing::Test {
 
     GetWebcompatUploader()->SubmitReport(std::move(report));
 
-    if (!base::test::RunUntil([&]() { return request_payload.has_value(); })) {
-      ADD_FAILURE() << "No upload request was made";
-      return {};
-    }
+    EXPECT_TRUE(
+        base::test::RunUntil([&]() { return request_payload.has_value(); }));
 
     return base::test::ParseJsonDict(*request_payload);
   }

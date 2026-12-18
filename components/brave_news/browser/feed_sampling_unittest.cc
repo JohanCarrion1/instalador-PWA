@@ -70,13 +70,13 @@ TEST(BraveNewsFeedSampling, PickFirstIndexPicksFirstUnlessArticlesAreEmpty) {
 
   infos.push_back({mojom::FeedItemMetadata::New(), ArticleMetadata()});
 
-  EXPECT_EQ(0u, PickFirstIndex(infos));
+  EXPECT_EQ(0u, PickFirstIndex(infos).value());
 
   infos.push_back({mojom::FeedItemMetadata::New(), ArticleMetadata()});
   infos.push_back({mojom::FeedItemMetadata::New(), ArticleMetadata()});
   infos.push_back({mojom::FeedItemMetadata::New(), ArticleMetadata()});
 
-  EXPECT_EQ(0u, PickFirstIndex(infos));
+  EXPECT_EQ(0u, PickFirstIndex(infos).value());
 }
 
 TEST(BraveNewsFeedSampling, PickRouletteDoesntBreakOnEmptyList) {

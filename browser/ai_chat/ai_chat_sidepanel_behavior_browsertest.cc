@@ -64,6 +64,7 @@
 #include "printing/buildflags/buildflags.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
+#include "ui/base/mojom/window_open_disposition.mojom.h"
 #include "ui/gfx/animation/animation_container.h"
 #include "ui/gfx/animation/animation_test_api.h"
 #include "ui/views/controls/webview/webview.h"
@@ -144,7 +145,7 @@ class AIChatGlobalSidePanelBrowserTest
     // Create a new tab
     GURL test_url("chrome://version/");
     ui_test_utils::NavigateToURLWithDisposition(
-        browser, test_url, WindowOpenDisposition::kNewForegroundTab,
+        browser, test_url, ui::mojom::WindowOpenDisposition::kNewForegroundTab,
         ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP);
 
     // Wait for tab to be active
@@ -183,18 +184,6 @@ class AIChatGlobalSidePanelBrowserTest
       return std::string();
     }
     return conversation->get_conversation_uuid();
-  }
-
-  // Returns the uuid of the conversation shown by the AI Chat UI whose main
-  // frame is |conversation_rfh_|, or an empty string until it shows one. The
-  // UI loads its conversation entries frame from a URL ending in that uuid.
-  std::string ShownConversationUuid() {
-    content::RenderFrameHost* entries_frame = GetConversationEntriesFrame();
-    if (!entries_frame) {
-      return std::string();
-    }
-    std::string path(entries_frame->GetLastCommittedURL().path());
-    return path.empty() ? path : path.substr(1);
   }
 
   base::test::ScopedFeatureList scoped_feature_list_;
@@ -317,7 +306,8 @@ IN_PROC_BROWSER_TEST_P(AIChatGlobalSidePanelBrowserTest,
   // Open the full-page AI Chat conversation in a new tab, keeping the original
   // tab so the tab strip stays valid after AI Chat is detached.
   ASSERT_TRUE(ui_test_utils::NavigateToURLWithDisposition(
-      browser(), GURL(kAIChatUIURL), WindowOpenDisposition::kNewForegroundTab,
+      browser(), GURL(kAIChatUIURL),
+      ui::mojom::WindowOpenDisposition::kNewForegroundTab,
       ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP));
   content::WebContents* leo_contents = tab_strip->GetActiveWebContents();
   ASSERT_TRUE(leo_contents);
@@ -400,7 +390,8 @@ IN_PROC_BROWSER_TEST_P(AIChatGlobalSidePanelBrowserTest,
   // tab so the tab strip stays valid after AI Chat is detached.
   auto* tab_strip = browser()->tab_strip_model();
   ASSERT_TRUE(ui_test_utils::NavigateToURLWithDisposition(
-      browser(), GURL(kAIChatUIURL), WindowOpenDisposition::kNewForegroundTab,
+      browser(), GURL(kAIChatUIURL),
+      ui::mojom::WindowOpenDisposition::kNewForegroundTab,
       ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP));
   content::WebContents* leo_contents = tab_strip->GetActiveWebContents();
   ASSERT_TRUE(leo_contents);
@@ -443,7 +434,8 @@ IN_PROC_BROWSER_TEST_P(AIChatGlobalSidePanelBrowserTest,
   // Open the full-page AI Chat conversation in a new tab, keeping the original
   // tab so the tab strip stays valid after AI Chat is detached.
   ASSERT_TRUE(ui_test_utils::NavigateToURLWithDisposition(
-      browser(), GURL(kAIChatUIURL), WindowOpenDisposition::kNewForegroundTab,
+      browser(), GURL(kAIChatUIURL),
+      ui::mojom::WindowOpenDisposition::kNewForegroundTab,
       ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP));
   content::WebContents* ai_chat_contents = tab_strip->GetActiveWebContents();
   ASSERT_TRUE(ai_chat_contents);
@@ -526,7 +518,8 @@ IN_PROC_BROWSER_TEST_P(AIChatGlobalSidePanelBrowserTest,
 
   // Open a separate full-page AI Chat conversation in a new tab.
   ASSERT_TRUE(ui_test_utils::NavigateToURLWithDisposition(
-      browser(), GURL(kAIChatUIURL), WindowOpenDisposition::kNewForegroundTab,
+      browser(), GURL(kAIChatUIURL),
+      ui::mojom::WindowOpenDisposition::kNewForegroundTab,
       ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP));
   content::WebContents* full_page_contents = tab_strip->GetActiveWebContents();
   ASSERT_TRUE(full_page_contents);
@@ -568,7 +561,8 @@ IN_PROC_BROWSER_TEST_P(AIChatGlobalSidePanelBrowserTest,
 
   auto* tab_strip = browser()->tab_strip_model();
   ASSERT_TRUE(ui_test_utils::NavigateToURLWithDisposition(
-      browser(), GURL(kAIChatUIURL), WindowOpenDisposition::kNewForegroundTab,
+      browser(), GURL(kAIChatUIURL),
+      ui::mojom::WindowOpenDisposition::kNewForegroundTab,
       ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP));
   content::WebContents* leo_contents = tab_strip->GetActiveWebContents();
   ASSERT_TRUE(leo_contents);
@@ -585,7 +579,7 @@ IN_PROC_BROWSER_TEST_P(AIChatGlobalSidePanelBrowserTest,
   // the conversation: it survives as a full-page tab.
   ASSERT_TRUE(ui_test_utils::NavigateToURLWithDisposition(
       browser(), GURL("chrome://version/"),
-      WindowOpenDisposition::kNewForegroundTab,
+      ui::mojom::WindowOpenDisposition::kNewForegroundTab,
       ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP));
   EXPECT_NE(tab_strip->GetIndexOfWebContents(leo_contents),
             TabStripModel::kNoTab);
@@ -736,7 +730,8 @@ IN_PROC_BROWSER_TEST_P(AIChatGlobalSidePanelBrowserTest,
                        ReverseMoveIsNoOpForFullPageChat) {
   auto* tab_strip = browser()->tab_strip_model();
   ASSERT_TRUE(ui_test_utils::NavigateToURLWithDisposition(
-      browser(), GURL(kAIChatUIURL), WindowOpenDisposition::kNewForegroundTab,
+      browser(), GURL(kAIChatUIURL),
+      ui::mojom::WindowOpenDisposition::kNewForegroundTab,
       ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP));
   content::WebContents* leo_contents = tab_strip->GetActiveWebContents();
   ASSERT_TRUE(leo_contents);
@@ -761,7 +756,8 @@ IN_PROC_BROWSER_TEST_P(AIChatGlobalSidePanelBrowserTest,
 
   auto* tab_strip = browser()->tab_strip_model();
   ASSERT_TRUE(ui_test_utils::NavigateToURLWithDisposition(
-      browser(), GURL(kAIChatUIURL), WindowOpenDisposition::kNewForegroundTab,
+      browser(), GURL(kAIChatUIURL),
+      ui::mojom::WindowOpenDisposition::kNewForegroundTab,
       ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP));
   content::WebContents* leo_contents = tab_strip->GetActiveWebContents();
   ASSERT_TRUE(leo_contents);
@@ -918,54 +914,6 @@ IN_PROC_BROWSER_TEST_P(AIChatGlobalSidePanelBrowserTest,
 
   EXPECT_FALSE(IsSidePanelOpen(browser()));
   EXPECT_FALSE(ai_chat::GetSidePanelWebContents(browser()));
-}
-
-// The side panel's main conversation isn't selected by id, whether the panel
-// is global or tied to the tab, so the UI only learns of its deletion from the
-// conversation itself. It then moves to a new conversation.
-IN_PROC_BROWSER_TEST_P(AIChatGlobalSidePanelBrowserTest,
-                       DeletingShownConversationShowsNewOne) {
-  auto* coordinator = SidePanelCoordinator::From(browser());
-  ASSERT_TRUE(coordinator);
-  coordinator->Show(SidePanelEntry::Id::kChatUI);
-
-  content::WebContents* panel_contents = nullptr;
-  ASSERT_TRUE(base::test::RunUntil([&]() {
-    panel_contents = ai_chat::GetSidePanelWebContents(browser());
-    return IsSidePanelOpen(browser()) && panel_contents != nullptr &&
-           panel_contents->GetWebUI() != nullptr &&
-           !panel_contents->IsLoading();
-  }));
-  conversation_rfh_ = panel_contents->GetPrimaryMainFrame();
-
-  std::string deleted_uuid;
-  ASSERT_TRUE(base::test::RunUntil([&]() {
-    deleted_uuid = ShownConversationUuid();
-    return !deleted_uuid.empty();
-  }));
-
-  ai_chat::AIChatService* service =
-      ai_chat::AIChatServiceFactory::GetForBrowserContext(
-          browser()->GetProfile());
-  ASSERT_TRUE(service);
-  // Check the panel is still on that conversation, or deleting it would show
-  // nothing about the panel.
-  ai_chat::ConversationHandler* shown_conversation =
-      service->GetConversation(deleted_uuid);
-  ASSERT_TRUE(shown_conversation);
-  ASSERT_TRUE(shown_conversation->IsAnyClientConnected());
-  shown_conversation = nullptr;
-  service->DeleteConversation(deleted_uuid);
-
-  std::string new_uuid;
-  ASSERT_TRUE(base::test::RunUntil([&]() {
-    new_uuid = ShownConversationUuid();
-    return !new_uuid.empty() && new_uuid != deleted_uuid;
-  }));
-  ai_chat::ConversationHandler* new_conversation =
-      service->GetConversation(new_uuid);
-  ASSERT_TRUE(new_conversation);
-  EXPECT_TRUE(new_conversation->IsAnyClientConnected());
 }
 
 INSTANTIATE_TEST_SUITE_P(

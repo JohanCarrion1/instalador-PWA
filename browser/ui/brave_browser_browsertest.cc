@@ -3,13 +3,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this file,
  * You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-#include "base/memory/weak_ptr.h"
 #include "base/test/run_until.h"
 #include "base/test/scoped_feature_list.h"
+#include "brave/browser/ui/brave_browser_window.h"
 #include "brave/browser/ui/browser_commands.h"
-#include "brave/browser/ui/sidebar/sidebar_service_factory.h"
 #include "brave/browser/ui/tabs/brave_tab_prefs.h"
-#include "brave/components/sidebar/browser/sidebar_service.h"
 #include "chrome/browser/devtools/devtools_window_testing.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/search/search.h"
@@ -36,11 +34,11 @@
 #include "components/optimization_guide/optimization_guide_internals/webui/url_constants.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/navigation_entry.h"
-#include "content/public/browser/web_contents.h"
 #include "content/public/test/browser_test.h"
 #include "content/public/test/browser_test_utils.h"
 #include "content/public/test/test_navigation_observer.h"
 #include "content/public/test/test_utils.h"
+#include "ui/base/mojom/window_open_disposition.mojom.h"
 
 using BraveBrowserBrowserTest = InProcessBrowserTest;
 
@@ -56,6 +54,10 @@ BrowserWindowInterface* OpenNewBrowser(Profile* profile) {
 }
 
 }  // namespace
+
+IN_PROC_BROWSER_TEST_F(BraveBrowserBrowserTest, BraveBrowserWindowFromBrowser) {
+  EXPECT_TRUE(BraveBrowserWindow::FromBrowser(browser()));
+}
 
 // Runs with the WebUI browser, whose window is a WebUIBrowserWindow rather
 // than a BrowserView.
@@ -76,19 +78,13 @@ class BraveBrowserWebUIBrowserTest : public InProcessBrowserTest {
 };
 
 IN_PROC_BROWSER_TEST_F(BraveBrowserWebUIBrowserTest,
-                       BraveCommandsInWebUIBrowserWindow) {
+                       BraveBrowserWindowFromWebUIBrowserWindow) {
   ASSERT_TRUE(WebUIBrowserWindow::FromBrowser(browser()));
-
-  // The sidebar has no UI to follow the show option in this window.
-  sidebar::SidebarServiceFactory::GetForProfile(browser()->GetProfile())
-      ->SetSidebarShowOption(
-          sidebar::SidebarService::ShowSidebarOption::kShowNever);
-
-  // Nothing is selected in the omnibox, so there is no clean link to copy.
-  EXPECT_FALSE(brave::HasSelectedURL(browser()));
-  brave::CleanAndCopySelectedURL(browser());
+  EXPECT_FALSE(BraveBrowserWindow::FromBrowser(browser()));
 
   // Commands backed by views-only features do nothing for this window.
+  EXPECT_FALSE(brave::HasSelectedURL(browser()));
+  brave::CleanAndCopySelectedURL(browser());
   brave::ToggleSidebar(browser());
 #if BUILDFLAG(ENABLE_PLAYLIST_WEBUI)
   brave::ShowPlaylistBubble(browser());
@@ -146,13 +142,8 @@ IN_PROC_BROWSER_TEST_F(BraveBrowserBrowserTest, OpenNewTabWhenTabStripIsEmpty) {
   EXPECT_EQ(chrome::GetNewTabURL(new_browser),
             tab_strip->GetWebContentsAt(0)->GetURL().possibly_invalid_spec());
   // No reentrancy for Ctrl+W
-  base::WeakPtr<content::WebContents> closed_contents =
-      tab_strip->GetActiveWebContents()->GetWeakPtr();
   tab_strip->CloseSelectedTabs();
-  // Wait for the closed tab to be replaced by a new one.
-  ASSERT_TRUE(base::test::RunUntil([&closed_contents, tab_strip] {
-    return !closed_contents && tab_strip->count() == 1;
-  }));
+  base::RunLoop().RunUntilIdle();
   // Expecting a new tab is opened.
   EXPECT_EQ(chrome::GetNewTabURL(new_browser),
             tab_strip->GetWebContentsAt(0)->GetURL().possibly_invalid_spec());
@@ -164,8 +155,7 @@ IN_PROC_BROWSER_TEST_F(BraveBrowserBrowserTest, OpenNewTabWhenTabStripIsEmpty) {
   EXPECT_EQ(GlobalBrowserCollection::GetInstance()->GetSize(), 2u);
   // Close the browser window.
   BrowserWindow::FromBrowser(new_browser)->Close();
-  ASSERT_TRUE(base::test::RunUntil(
-      [] { return GlobalBrowserCollection::GetInstance()->GetSize() == 1u; }));
+  base::RunLoop().RunUntilIdle();
   EXPECT_EQ(GlobalBrowserCollection::GetInstance()->GetSize(), 1u);
 }
 
@@ -186,8 +176,7 @@ IN_PROC_BROWSER_TEST_F(BraveBrowserBrowserTest,
   EXPECT_EQ(GlobalBrowserCollection::GetInstance()->GetSize(), 2u);
   // Close the last tab.
   tab_strip->GetActiveWebContents()->Close();
-  ASSERT_TRUE(base::test::RunUntil(
-      [] { return GlobalBrowserCollection::GetInstance()->GetSize() == 1u; }));
+  base::RunLoop().RunUntilIdle();
   EXPECT_EQ(GlobalBrowserCollection::GetInstance()->GetSize(), 1u);
 }
 
@@ -205,8 +194,7 @@ IN_PROC_BROWSER_TEST_F(BraveBrowserBrowserTest,
   brave::BringAllTabs(browser());
 
   // Then other windows should be closed
-  ASSERT_TRUE(base::test::RunUntil(
-      [] { return GlobalBrowserCollection::GetInstance()->GetSize() == 1u; }));
+  base::RunLoop().RunUntilIdle();
   EXPECT_EQ(browser()->tab_strip_model()->count(), 2);
   EXPECT_EQ(GlobalBrowserCollection::GetInstance()->GetSize(), 1u);
 }
@@ -223,7 +211,7 @@ IN_PROC_BROWSER_TEST_F(BraveBrowserBrowserTest,
 
   // New browser has one tab and it'll be attached to browser() and |browser2|
   // should be gone.
-  ASSERT_EQ(1, tab_strip2->count());
+  EXPECT_EQ(1, tab_strip2->count());
   auto detached_tab = tab_strip2->DetachTabAtForInsertion(0);
   tab_strip->InsertDetachedTabAt(0, std::move(detached_tab),
                                  AddTabTypes::ADD_ACTIVE);
@@ -250,14 +238,14 @@ IN_PROC_BROWSER_TEST_F(BraveBrowserBrowserTest,
   ASSERT_EQ(0, tab_strip->count());
 
   // Wait till another new tab is opened.
-  ASSERT_TRUE(
+  EXPECT_TRUE(
       base::test::RunUntil([tab_strip] { return tab_strip->count() == 1; }));
   EXPECT_EQ(chrome::GetNewTabURL(browser()),
             tab_strip->GetWebContentsAt(0)->GetURL().possibly_invalid_spec());
 
   ui_test_utils::NavigateToURLWithDisposition(
       browser(), GURL("https://www.brave.com/"),
-      WindowOpenDisposition::kNewForegroundTab,
+      ui::mojom::WindowOpenDisposition::kNewForegroundTab,
       ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP);
   ASSERT_EQ(2, tab_strip->count());
 
@@ -267,11 +255,12 @@ IN_PROC_BROWSER_TEST_F(BraveBrowserBrowserTest,
   BrowserWindowInterface* new_browser = browser_created_observer.Wait();
   ASSERT_EQ(1, tab_strip->count());
 
-  // MoveTabsToNewWindow moves the tab synchronously, so no wait is needed.
   ASSERT_TRUE(new_browser);
-  ASSERT_EQ(1, new_browser->tab_strip_model()->count());
-  EXPECT_EQ(GURL("https://www.brave.com/"),
-            new_browser->tab_strip_model()->GetWebContentsAt(0)->GetURL());
+  base::RunLoop().RunUntilIdle();
+
+  // Check new browser by detaching a tab from another window has
+  // one tab.
+  EXPECT_EQ(1, new_browser->tab_strip_model()->count());
 }
 
 class BraveBrowserBrowserTestWithBringAllTabsFeature
@@ -279,8 +268,9 @@ class BraveBrowserBrowserTestWithBringAllTabsFeature
       public ::testing::WithParamInterface<bool> {
  public:
   BraveBrowserBrowserTestWithBringAllTabsFeature() {
-    feature_list_.InitWithFeatureState(tabs::kBraveBringAllTabsToThisWindow,
-                                       GetParam());
+    if (!GetParam()) {
+      feature_list_.InitAndDisableFeature(tabs::kBraveBringAllTabsToThisWindow);
+    }
   }
 
  private:

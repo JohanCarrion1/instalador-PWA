@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "base/test/bind.h"
+#include "base/test/mock_callback.h"
 #include "base/test/task_environment.h"
 #include "base/test/test_future.h"
 #include "base/test/values_test_util.h"
@@ -173,16 +174,17 @@ class SwapServiceUnitTest : public testing::Test {
     auto expected_error_string =
         expected_success ? ""
                          : l10n_util::GetStringUTF8(IDS_WALLET_PARSING_ERROR);
-    QuoteFuture future;
+    base::MockCallback<mojom::SwapService::GetQuoteCallback> callback;
+    EXPECT_CALL(
+        callback,
+        Run(IsTruthy(expected_success), IsTruthy(expected_success),
+            EqualsMojo(mojom::SwapErrorUnionPtr()), expected_error_string));
+
     swap_service_->GetQuote(
         GetCannedSwapQuoteParams(from_coin, from_chain_id, "DAI", to_coin,
                                  to_chain_id, "ETH", provider),
-        future.GetCallback());
-    auto [quote, fees, error, error_string] = future.Take();
-    EXPECT_THAT(quote, IsTruthy(expected_success));
-    EXPECT_THAT(fees, IsTruthy(expected_success));
-    EXPECT_THAT(error, EqualsMojo(mojom::SwapErrorUnionPtr()));
-    EXPECT_EQ(error_string, expected_error_string);
+        callback.Get());
+    task_environment_.RunUntilIdle();
   }
 
   void TestGetJupiterTransaction(
@@ -198,25 +200,17 @@ class SwapServiceUnitTest : public testing::Test {
             : testing::AnyOf(
                   l10n_util::GetStringUTF8(IDS_WALLET_PARSING_ERROR),
                   l10n_util::GetStringUTF8(IDS_WALLET_INTERNAL_ERROR));
-    TransactionFuture future;
+    base::MockCallback<mojom::SwapService::GetTransactionCallback> callback;
+    EXPECT_CALL(callback, Run(IsTruthy(expected_success),
+                              EqualsMojo(mojom::SwapErrorUnionPtr()),
+                              expected_error_string));
+
     swap_service_->GetTransaction(
-        GetCannedJupiterTransactionParams(output_mint), future.GetCallback());
-    auto [transaction, error, error_string] = future.Take();
-    EXPECT_THAT(transaction, IsTruthy(expected_success));
-    EXPECT_THAT(error, EqualsMojo(mojom::SwapErrorUnionPtr()));
-    EXPECT_THAT(error_string, expected_error_string);
+        GetCannedJupiterTransactionParams(output_mint), callback.Get());
+    task_environment_.RunUntilIdle();
   }
 
  protected:
-  using QuoteFuture = base::test::TestFuture<mojom::SwapQuoteUnionPtr,
-                                             mojom::SwapFeesPtr,
-                                             mojom::SwapErrorUnionPtr,
-                                             const std::string&>;
-  using TransactionFuture =
-      base::test::TestFuture<mojom::SwapTransactionUnionPtr,
-                             mojom::SwapErrorUnionPtr,
-                             const std::string&>;
-
   sync_preferences::TestingPrefServiceSyncable prefs_;
   std::unique_ptr<SwapService> swap_service_;
   base::test::TaskEnvironment task_environment_;
@@ -334,21 +328,20 @@ TEST_F(SwapServiceUnitTest, GetZeroExLegacyQuote) {
   expected_swap_fees->discount_code = mojom::SwapDiscountCode::kNone;
   expected_swap_fees->fee_param = "";
 
-  QuoteFuture future1;
+  base::MockCallback<mojom::SwapService::GetQuoteCallback> callback;
+  EXPECT_CALL(callback, Run(EqualsMojo(mojom::SwapQuoteUnion::NewZeroExQuote(
+                                expected_zero_ex_quote.Clone())),
+                            EqualsMojo(expected_swap_fees.Clone()),
+                            EqualsMojo(mojom::SwapErrorUnionPtr()), ""));
+
   swap_service_->GetQuote(
       GetCannedSwapQuoteParams(
           mojom::CoinType::ETH, mojom::kPolygonMainnetChainId, "DAI",
           mojom::CoinType::ETH, mojom::kPolygonMainnetChainId, "ETH",
           mojom::SwapProvider::kZeroExLegacy),
-      future1.GetCallback());
-  {
-    auto [quote, fees, error, error_string] = future1.Take();
-    EXPECT_THAT(quote, EqualsMojo(mojom::SwapQuoteUnion::NewZeroExQuote(
-                           expected_zero_ex_quote.Clone())));
-    EXPECT_THAT(fees, EqualsMojo(expected_swap_fees.Clone()));
-    EXPECT_THAT(error, EqualsMojo(mojom::SwapErrorUnionPtr()));
-    EXPECT_EQ(error_string, "");
-  }
+      callback.Get());
+  task_environment_.RunUntilIdle();
+  testing::Mock::VerifyAndClearExpectations(&callback);
 
   // Case 2: null zeroExFee
   SetInterceptor(R"(
@@ -416,47 +409,45 @@ TEST_F(SwapServiceUnitTest, GetZeroExLegacyQuote) {
   )");
 
   expected_zero_ex_quote->fees->zero_ex_fee = nullptr;
-  QuoteFuture future2;
+  EXPECT_CALL(callback, Run(EqualsMojo(mojom::SwapQuoteUnion::NewZeroExQuote(
+                                std::move(expected_zero_ex_quote))),
+                            EqualsMojo(expected_swap_fees.Clone()),
+                            EqualsMojo(mojom::SwapErrorUnionPtr()), ""));
+
   swap_service_->GetQuote(
       GetCannedSwapQuoteParams(
           mojom::CoinType::ETH, mojom::kPolygonMainnetChainId, "DAI",
           mojom::CoinType::ETH, mojom::kPolygonMainnetChainId, "ETH",
           mojom::SwapProvider::kZeroExLegacy),
-      future2.GetCallback());
-  {
-    auto [quote, fees, error, error_string] = future2.Take();
-    EXPECT_THAT(quote, EqualsMojo(mojom::SwapQuoteUnion::NewZeroExQuote(
-                           std::move(expected_zero_ex_quote))));
-    EXPECT_THAT(fees, EqualsMojo(expected_swap_fees.Clone()));
-    EXPECT_THAT(error, EqualsMojo(mojom::SwapErrorUnionPtr()));
-    EXPECT_EQ(error_string, "");
-  }
+      callback.Get());
+  task_environment_.RunUntilIdle();
+  testing::Mock::VerifyAndClearExpectations(&callback);
 }
 
 TEST_F(SwapServiceUnitTest, GetZeroExLegacyQuoteError) {
   // Case 1: validation error
-  std::string error_json = R"(
+  std::string error = R"(
     {
       "name": "INPUT_INVALID",
       "message": "Validation Failed"
     })";
-  SetErrorInterceptor(error_json);
+  SetErrorInterceptor(error);
 
-  QuoteFuture future1;
+  base::MockCallback<mojom::SwapService::GetQuoteCallback> callback;
+  EXPECT_CALL(callback, Run(EqualsMojo(mojom::SwapQuoteUnionPtr()),
+                            EqualsMojo(mojom::SwapFeesPtr()),
+                            EqualsMojo(mojom::SwapErrorUnion::NewZeroExError(
+                                zeroex::ParseErrorResponse(ParseJson(error)))),
+                            ""));
+
   swap_service_->GetQuote(
       GetCannedSwapQuoteParams(
           mojom::CoinType::ETH, mojom::kPolygonMainnetChainId, "DAI",
           mojom::CoinType::ETH, mojom::kPolygonMainnetChainId, "ETH",
           mojom::SwapProvider::kZeroExLegacy),
-      future1.GetCallback());
-  {
-    auto [quote, fees, error, error_string] = future1.Take();
-    EXPECT_THAT(quote, EqualsMojo(mojom::SwapQuoteUnionPtr()));
-    EXPECT_THAT(fees, EqualsMojo(mojom::SwapFeesPtr()));
-    EXPECT_THAT(error, EqualsMojo(mojom::SwapErrorUnion::NewZeroExError(
-                           zeroex::ParseErrorResponse(ParseJson(error_json)))));
-    EXPECT_EQ(error_string, "");
-  }
+      callback.Get());
+  task_environment_.RunUntilIdle();
+  testing::Mock::VerifyAndClearExpectations(&callback);
 
   // Case 2: insufficient liquidity
   SetInterceptor(R"(
@@ -471,37 +462,39 @@ TEST_F(SwapServiceUnitTest, GetZeroExLegacyQuoteError) {
       l10n_util::GetStringUTF8(IDS_BRAVE_WALLET_SWAP_INSUFFICIENT_LIQUIDITY);
   error_response->is_insufficient_liquidity = true;
 
-  QuoteFuture future2;
+  EXPECT_CALL(callback, Run(EqualsMojo(mojom::SwapQuoteUnionPtr()),
+                            EqualsMojo(mojom::SwapFeesPtr()),
+                            EqualsMojo(mojom::SwapErrorUnion::NewZeroExError(
+                                std::move(error_response))),
+                            ""));
+
   swap_service_->GetQuote(
       GetCannedSwapQuoteParams(
           mojom::CoinType::ETH, mojom::kPolygonMainnetChainId, "DAI",
           mojom::CoinType::ETH, mojom::kPolygonMainnetChainId, "ETH",
           mojom::SwapProvider::kZeroExLegacy),
-      future2.GetCallback());
-  auto [quote, fees, error, error_string] = future2.Take();
-  EXPECT_THAT(quote, EqualsMojo(mojom::SwapQuoteUnionPtr()));
-  EXPECT_THAT(fees, EqualsMojo(mojom::SwapFeesPtr()));
-  EXPECT_THAT(error, EqualsMojo(mojom::SwapErrorUnion::NewZeroExError(
-                         std::move(error_response))));
-  EXPECT_EQ(error_string, "");
+      callback.Get());
+  task_environment_.RunUntilIdle();
 }
 
 TEST_F(SwapServiceUnitTest, GetZeroExLegacyQuoteUnexpectedReturn) {
   std::string unexpected_return = "Woot";
   SetInterceptor(unexpected_return);
 
-  QuoteFuture future;
+  base::MockCallback<mojom::SwapService::GetQuoteCallback> callback;
+  EXPECT_CALL(callback,
+              Run(EqualsMojo(mojom::SwapQuoteUnionPtr()),
+                  EqualsMojo(mojom::SwapFeesPtr()),
+                  EqualsMojo(mojom::SwapErrorUnionPtr()),
+                  l10n_util::GetStringUTF8(IDS_WALLET_PARSING_ERROR)));
+
   swap_service_->GetQuote(
       GetCannedSwapQuoteParams(
           mojom::CoinType::ETH, mojom::kPolygonMainnetChainId, "DAI",
           mojom::CoinType::ETH, mojom::kPolygonMainnetChainId, "ETH",
           mojom::SwapProvider::kZeroExLegacy),
-      future.GetCallback());
-  auto [quote, fees, error, error_string] = future.Take();
-  EXPECT_THAT(quote, EqualsMojo(mojom::SwapQuoteUnionPtr()));
-  EXPECT_THAT(fees, EqualsMojo(mojom::SwapFeesPtr()));
-  EXPECT_THAT(error, EqualsMojo(mojom::SwapErrorUnionPtr()));
-  EXPECT_EQ(error_string, l10n_util::GetStringUTF8(IDS_WALLET_PARSING_ERROR));
+      callback.Get());
+  task_environment_.RunUntilIdle();
 }
 
 TEST_F(SwapServiceUnitTest, GetZeroExLegacyTransaction) {
@@ -525,57 +518,61 @@ TEST_F(SwapServiceUnitTest, GetZeroExLegacyTransaction) {
   expected_zero_ex_transaction->gas_price = "4837860000";
   expected_zero_ex_transaction->value = "0";
 
-  TransactionFuture future;
+  base::MockCallback<mojom::SwapService::GetTransactionCallback> callback;
+  EXPECT_CALL(callback,
+              Run(EqualsMojo(mojom::SwapTransactionUnion::NewZeroExTransaction(
+                      expected_zero_ex_transaction.Clone())),
+                  EqualsMojo(mojom::SwapErrorUnionPtr()), ""));
+
   swap_service_->GetTransaction(
       mojom::SwapTransactionParamsUnion::NewZeroExTransactionParams(
           GetCannedSwapQuoteParams(
               mojom::CoinType::ETH, mojom::kPolygonMainnetChainId, "DAI",
               mojom::CoinType::ETH, mojom::kPolygonMainnetChainId, "ETH",
               mojom::SwapProvider::kZeroExLegacy)),
-      future.GetCallback());
-  auto [transaction, error, error_string] = future.Take();
-  EXPECT_THAT(transaction,
-              EqualsMojo(mojom::SwapTransactionUnion::NewZeroExTransaction(
-                  expected_zero_ex_transaction.Clone())));
-  EXPECT_THAT(error, EqualsMojo(mojom::SwapErrorUnionPtr()));
-  EXPECT_EQ(error_string, "");
+      callback.Get());
+  task_environment_.RunUntilIdle();
+  testing::Mock::VerifyAndClearExpectations(&callback);
 }
 
 TEST_F(SwapServiceUnitTest, GetZeroExLegacyTransactionError) {
-  std::string error_json =
+  std::string error =
       R"({"name":"INPUT_INVALID","message":"Validation Failed"})";
-  SetErrorInterceptor(error_json);
+  SetErrorInterceptor(error);
 
-  TransactionFuture future;
+  base::MockCallback<mojom::SwapService::GetTransactionCallback> callback;
+  EXPECT_CALL(callback, Run(EqualsMojo(mojom::SwapTransactionUnionPtr()),
+                            EqualsMojo(mojom::SwapErrorUnion::NewZeroExError(
+                                zeroex::ParseErrorResponse(ParseJson(error)))),
+                            ""));
+
   swap_service_->GetTransaction(
       mojom::SwapTransactionParamsUnion::NewZeroExTransactionParams(
           GetCannedSwapQuoteParams(
               mojom::CoinType::ETH, mojom::kPolygonMainnetChainId, "DAI",
               mojom::CoinType::ETH, mojom::kPolygonMainnetChainId, "ETH",
               mojom::SwapProvider::kZeroExLegacy)),
-      future.GetCallback());
-  auto [transaction, error, error_string] = future.Take();
-  EXPECT_THAT(transaction, EqualsMojo(mojom::SwapTransactionUnionPtr()));
-  EXPECT_THAT(error, EqualsMojo(mojom::SwapErrorUnion::NewZeroExError(
-                         zeroex::ParseErrorResponse(ParseJson(error_json)))));
-  EXPECT_EQ(error_string, "");
+      callback.Get());
+  task_environment_.RunUntilIdle();
 }
 
 TEST_F(SwapServiceUnitTest, GetZeroExLegacyTransactionUnexpectedReturn) {
   SetInterceptor("Woot");
 
-  TransactionFuture future;
+  base::MockCallback<mojom::SwapService::GetTransactionCallback> callback;
+  EXPECT_CALL(callback,
+              Run(EqualsMojo(mojom::SwapTransactionUnionPtr()),
+                  EqualsMojo(mojom::SwapErrorUnionPtr()),
+                  l10n_util::GetStringUTF8(IDS_WALLET_PARSING_ERROR)));
+
   swap_service_->GetTransaction(
       mojom::SwapTransactionParamsUnion::NewZeroExTransactionParams(
           GetCannedSwapQuoteParams(
               mojom::CoinType::ETH, mojom::kPolygonMainnetChainId, "DAI",
               mojom::CoinType::ETH, mojom::kPolygonMainnetChainId, "ETH",
               mojom::SwapProvider::kZeroExLegacy)),
-      future.GetCallback());
-  auto [transaction, error, error_string] = future.Take();
-  EXPECT_THAT(transaction, EqualsMojo(mojom::SwapTransactionUnionPtr()));
-  EXPECT_THAT(error, EqualsMojo(mojom::SwapErrorUnionPtr()));
-  EXPECT_EQ(error_string, l10n_util::GetStringUTF8(IDS_WALLET_PARSING_ERROR));
+      callback.Get());
+  task_environment_.RunUntilIdle();
 }
 
 TEST_F(SwapServiceUnitTest, GetZeroExQuoteURL) {
@@ -823,21 +820,19 @@ TEST_F(SwapServiceUnitTest, GetJupiterQuote) {
   expected_swap_fees->discount_code = mojom::SwapDiscountCode::kNone;
   expected_swap_fees->fee_param = "";
 
-  QuoteFuture future;
+  base::MockCallback<mojom::SwapService::GetQuoteCallback> callback;
+  EXPECT_CALL(callback, Run(EqualsMojo(mojom::SwapQuoteUnion::NewJupiterQuote(
+                                std::move(expected_quote))),
+                            EqualsMojo(expected_swap_fees.Clone()),
+                            EqualsMojo(mojom::SwapErrorUnionPtr()), ""));
   swap_service_->GetQuote(
       GetCannedSwapQuoteParams(mojom::CoinType::SOL, mojom::kSolanaMainnet, "",
                                mojom::CoinType::SOL, mojom::kSolanaMainnet,
                                "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
                                mojom::SwapProvider::kJupiterLegacy),
-      future.GetCallback());
-  {
-    auto [quote, fees, error, error_string] = future.Take();
-    EXPECT_THAT(quote, EqualsMojo(mojom::SwapQuoteUnion::NewJupiterQuote(
-                           std::move(expected_quote))));
-    EXPECT_THAT(fees, EqualsMojo(expected_swap_fees.Clone()));
-    EXPECT_THAT(error, EqualsMojo(mojom::SwapErrorUnionPtr()));
-    EXPECT_EQ(error_string, "");
-  }
+      callback.Get());
+  task_environment_.RunUntilIdle();
+  testing::Mock::VerifyAndClearExpectations(&callback);
 
   // KO: empty JSON for conversion
   TestGetQuoteCase(R"({})", mojom::CoinType::SOL, mojom::kSolanaMainnet,
@@ -1427,46 +1422,52 @@ TEST_F(SwapServiceUnitTest, GetGate3Transaction) {
       mojom::CoinType::SOL, mojom::kSolanaMainnet, "USDC",
       mojom::SwapProvider::kNearIntents);
 
-  TransactionFuture future;
+  base::RunLoop run_loop;
+  base::MockCallback<mojom::SwapService::GetTransactionCallback> callback;
+  EXPECT_CALL(callback,
+              Run(EqualsMojo(mojom::SwapTransactionUnion::NewGate3Route(
+                      std::move(expected_route))),
+                  EqualsMojo(mojom::SwapErrorUnionPtr()), ""))
+      .WillOnce(testing::InvokeWithoutArgs(&run_loop, &base::RunLoop::Quit));
+
   swap_service_->GetTransaction(
       mojom::SwapTransactionParamsUnion::NewGate3TransactionParams(
           std::move(quote_params)),
-      future.GetCallback());
-  auto [transaction, error, error_string] = future.Take();
-  EXPECT_THAT(transaction,
-              EqualsMojo(mojom::SwapTransactionUnion::NewGate3Route(
-                  std::move(expected_route))));
-  EXPECT_THAT(error, EqualsMojo(mojom::SwapErrorUnionPtr()));
-  EXPECT_EQ(error_string, "");
+      callback.Get());
+  run_loop.Run();
 }
 
 TEST_F(SwapServiceUnitTest, GetGate3TransactionError) {
-  std::string error_json = R"(
+  std::string error = R"(
     {
       "message": "Insufficient liquidity",
       "kind": "INSUFFICIENT_LIQUIDITY"
     }
   )";
-  SetErrorInterceptor(error_json);
+  SetErrorInterceptor(error);
 
   auto quote_params = GetCannedSwapQuoteParams(
       mojom::CoinType::ETH, mojom::kMainnetChainId, "USDC",
       mojom::CoinType::SOL, mojom::kSolanaMainnet, "USDC",
       mojom::SwapProvider::kNearIntents);
 
-  TransactionFuture future;
+  base::RunLoop run_loop;
+  base::MockCallback<mojom::SwapService::GetTransactionCallback> callback;
+
+  EXPECT_CALL(callback,
+              Run(EqualsMojo(mojom::SwapTransactionUnionPtr()),
+                  EqualsMojo(mojom::SwapErrorUnion::NewGate3Error(
+                      mojom::Gate3SwapError::New(
+                          "Insufficient liquidity",
+                          mojom::Gate3SwapErrorKind::kInsufficientLiquidity))),
+                  ""))
+      .WillOnce(testing::InvokeWithoutArgs(&run_loop, &base::RunLoop::Quit));
+
   swap_service_->GetTransaction(
       mojom::SwapTransactionParamsUnion::NewGate3TransactionParams(
           std::move(quote_params)),
-      future.GetCallback());
-  auto [transaction, error, error_string] = future.Take();
-  EXPECT_THAT(transaction, EqualsMojo(mojom::SwapTransactionUnionPtr()));
-  EXPECT_THAT(error,
-              EqualsMojo(mojom::SwapErrorUnion::NewGate3Error(
-                  mojom::Gate3SwapError::New(
-                      "Insufficient liquidity",
-                      mojom::Gate3SwapErrorKind::kInsufficientLiquidity))));
-  EXPECT_EQ(error_string, "");
+      callback.Get());
+  run_loop.Run();
 }
 
 TEST_F(SwapServiceUnitTest, GetGate3Status) {

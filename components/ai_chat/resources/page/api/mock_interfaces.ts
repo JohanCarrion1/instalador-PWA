@@ -194,7 +194,6 @@ export function createMockService(
           ...defaultServiceState,
           ...initialState,
         },
-        generationStates: {},
       }),
     bindMetrics: () => {},
 

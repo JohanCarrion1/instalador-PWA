@@ -15,7 +15,6 @@
 #include "base/test/mock_callback.h"
 #include "base/test/scoped_feature_list.h"
 #include "base/test/task_environment.h"
-#include "base/test/test_future.h"
 #include "brave/components/psst/core/browser/matched_rule.h"
 #include "brave/components/psst/core/browser/psst_rule_registry_impl.h"
 #include "brave/components/psst/core/common/features.h"
@@ -55,8 +54,8 @@ class PsstRuleRegistryUnitTest : public testing::Test {
     scoped_feature_list_.InitAndEnableFeature(features::kEnablePsst);
   }
 
-  using LoadRulesTestFuture =
-      base::test::TestFuture<std::string, std::vector<PsstRule>>;
+  using LoadRulesTestCallback = base::MockCallback<base::OnceCallback<
+      void(const std::string& data, const std::vector<PsstRule>& rules)>>;
   using CheckIfMatchTestCallback = base::MockCallback<
       base::OnceCallback<void(std::unique_ptr<MatchedRule>)>>;
   using NoMatchedRulesTestCallback = base::MockCallback<base::OnceClosure>;
@@ -81,38 +80,48 @@ class PsstRuleRegistryUnitTest : public testing::Test {
 
 TEST_F(PsstRuleRegistryUnitTest, LoadConcreteRule) {
   {
-    LoadRulesTestFuture load_future;
-    psst_rule_registry().LoadRules(
-        GetTestDataDirBase(),
-        load_future
-            .GetCallback<const std::string&, const std::vector<PsstRule>&>());
+    LoadRulesTestCallback mock_callback;
+    base::RunLoop run_loop;
+    EXPECT_CALL(mock_callback, Run)
+        .Times(1)
+        .WillOnce([&](const std::string& data,
+                      const std::vector<PsstRule>& rules) {
+          EXPECT_EQ(rules.size(), kTestPsstRulesCount);
+          EXPECT_EQ(data,
+                    ReadFile(GetTestDataDirBase().Append(
+                        base::FilePath::FromUTF8Unsafe(kPsstJsonFileName))));
+          run_loop.Quit();
+        });
 
-    EXPECT_EQ(load_future.Get<1>().size(), kTestPsstRulesCount);
-    EXPECT_EQ(load_future.Get<0>(),
-              ReadFile(GetTestDataDirBase().Append(
-                  base::FilePath::FromUTF8Unsafe(kPsstJsonFileName))));
+    psst_rule_registry().LoadRules(GetTestDataDirBase(), mock_callback.Get());
+    run_loop.Run();
   }
 
   const auto scripts_path =
       GetScriptsTestDataDir().Append(base::FilePath::FromUTF8Unsafe("a"));
 
-  base::test::TestFuture<std::unique_ptr<MatchedRule>> match_future;
+  base::RunLoop run_loop;
+  CheckIfMatchTestCallback mock_callback;
   NoMatchedRulesTestCallback no_matched_rules_mock_calback;
+  EXPECT_CALL(mock_callback, Run)
+      .Times(1)
+      .WillOnce([&](std::unique_ptr<MatchedRule> matched_rule) {
+        ASSERT_TRUE(matched_rule);
+        EXPECT_EQ(matched_rule->name(), "a");
+        EXPECT_EQ(matched_rule->user_script(),
+                  ReadFile(scripts_path.Append(
+                      base::FilePath::FromUTF8Unsafe(kPsstUserScriptName))));
+        EXPECT_EQ(matched_rule->policy_script(),
+                  ReadFile(scripts_path.Append(
+                      base::FilePath::FromUTF8Unsafe(kPsstPolicyScriptName))));
+        run_loop.Quit();
+      });
   EXPECT_CALL(no_matched_rules_mock_calback, Run).Times(0);
 
-  psst_rule_registry().CheckIfMatch(GURL("https://a.test"),
-                                    match_future.GetCallback(),
+  psst_rule_registry().CheckIfMatch(GURL("https://a.test"), mock_callback.Get(),
                                     no_matched_rules_mock_calback.Get());
 
-  std::unique_ptr<MatchedRule> matched_rule = match_future.Take();
-  ASSERT_TRUE(matched_rule);
-  EXPECT_EQ(matched_rule->name(), "a");
-  EXPECT_EQ(matched_rule->user_script(),
-            ReadFile(scripts_path.Append(
-                base::FilePath::FromUTF8Unsafe(kPsstUserScriptName))));
-  EXPECT_EQ(matched_rule->policy_script(),
-            ReadFile(scripts_path.Append(
-                base::FilePath::FromUTF8Unsafe(kPsstPolicyScriptName))));
+  run_loop.Run();
 }
 
 TEST_F(PsstRuleRegistryUnitTest, CheckIfMatchWithNoRulesLoaded) {
@@ -126,90 +135,132 @@ TEST_F(PsstRuleRegistryUnitTest, CheckIfMatchWithNoRulesLoaded) {
 }
 
 TEST_F(PsstRuleRegistryUnitTest, RulesLoading) {
-  LoadRulesTestFuture future;
-  psst_rule_registry().LoadRules(
-      GetTestDataDirBase(),
-      future.GetCallback<const std::string&, const std::vector<PsstRule>&>());
+  LoadRulesTestCallback mock_callback;
+  base::RunLoop run_loop;
+  EXPECT_CALL(mock_callback, Run)
+      .Times(1)
+      .WillOnce(
+          [&](const std::string& data, const std::vector<PsstRule>& rules) {
+            EXPECT_EQ(rules.size(), kTestPsstRulesCount);
+            EXPECT_EQ(data,
+                      ReadFile(GetTestDataDirBase().Append(
+                          base::FilePath::FromUTF8Unsafe(kPsstJsonFileName))));
+            run_loop.Quit();
+          });
 
-  EXPECT_EQ(future.Get<1>().size(), kTestPsstRulesCount);
-  EXPECT_EQ(future.Get<0>(),
-            ReadFile(GetTestDataDirBase().Append(
-                base::FilePath::FromUTF8Unsafe(kPsstJsonFileName))));
+  psst_rule_registry().LoadRules(GetTestDataDirBase(), mock_callback.Get());
+  run_loop.Run();
 }
 
 TEST_F(PsstRuleRegistryUnitTest, RulesLoadingEmptyPath) {
-  LoadRulesTestFuture future;
-  psst_rule_registry().LoadRules(
-      base::FilePath(FILE_PATH_LITERAL("")),
-      future.GetCallback<const std::string&, const std::vector<PsstRule>&>());
+  LoadRulesTestCallback mock_callback;
+  base::RunLoop run_loop;
+  EXPECT_CALL(mock_callback, Run)
+      .Times(1)
+      .WillOnce(
+          [&](const std::string& data, const std::vector<PsstRule>& rules) {
+            EXPECT_TRUE(rules.empty());
+            EXPECT_TRUE(data.empty());
+            run_loop.Quit();
+          });
 
-  EXPECT_TRUE(future.Get<1>().empty());
-  EXPECT_TRUE(future.Get<0>().empty());
+  psst_rule_registry().LoadRules(base::FilePath(FILE_PATH_LITERAL("")),
+                                 mock_callback.Get());
+  run_loop.Run();
 }
 
 TEST_F(PsstRuleRegistryUnitTest, RulesLoadingBrokenRulesFile) {
-  LoadRulesTestFuture future;
-  psst_rule_registry().LoadRules(
-      GetBrokenTestDataDirBase(),
-      future.GetCallback<const std::string&, const std::vector<PsstRule>&>());
+  LoadRulesTestCallback mock_callback;
+  base::RunLoop run_loop;
+  EXPECT_CALL(mock_callback, Run)
+      .Times(1)
+      .WillOnce(
+          [&](const std::string& data, const std::vector<PsstRule>& rules) {
+            EXPECT_TRUE(rules.empty());
+            EXPECT_EQ(data,
+                      ReadFile(GetBrokenTestDataDirBase().Append(
+                          base::FilePath::FromUTF8Unsafe(kPsstJsonFileName))));
+            run_loop.Quit();
+          });
 
-  EXPECT_TRUE(future.Get<1>().empty());
-  EXPECT_EQ(future.Get<0>(),
-            ReadFile(GetBrokenTestDataDirBase().Append(
-                base::FilePath::FromUTF8Unsafe(kPsstJsonFileName))));
+  psst_rule_registry().LoadRules(GetBrokenTestDataDirBase(),
+                                 mock_callback.Get());
+  run_loop.Run();
 }
 
 TEST_F(PsstRuleRegistryUnitTest, RulesLoadingNonExistingPath) {
   const auto non_existing_path =
       base::FilePath(FILE_PATH_LITERAL("non-existing-path"));
-  LoadRulesTestFuture future;
-  psst_rule_registry().LoadRules(
-      non_existing_path,
-      future.GetCallback<const std::string&, const std::vector<PsstRule>&>());
+  LoadRulesTestCallback mock_callback;
+  base::RunLoop run_loop;
+  EXPECT_CALL(mock_callback, Run)
+      .Times(1)
+      .WillOnce(
+          [&](const std::string& data, const std::vector<PsstRule>& rules) {
+            EXPECT_TRUE(rules.empty());
+            EXPECT_TRUE(data.empty());
+            run_loop.Quit();
+          });
 
-  EXPECT_TRUE(future.Get<1>().empty());
-  EXPECT_TRUE(future.Get<0>().empty());
+  psst_rule_registry().LoadRules(non_existing_path, mock_callback.Get());
+  run_loop.Run();
 }
 
 TEST_F(PsstRuleRegistryUnitTest, RuleReferencesToNotExistedPath) {
   {
-    LoadRulesTestFuture load_future;
-    psst_rule_registry().LoadRules(
-        GetTestDataDirBase(),
-        load_future
-            .GetCallback<const std::string&, const std::vector<PsstRule>&>());
+    LoadRulesTestCallback mock_callback;
+    base::RunLoop run_loop;
+    EXPECT_CALL(mock_callback, Run)
+        .Times(1)
+        .WillOnce([&](const std::string& data,
+                      const std::vector<PsstRule>& rules) {
+          EXPECT_EQ(rules.size(), kTestPsstRulesCount);
+          EXPECT_EQ(data,
+                    ReadFile(GetTestDataDirBase().Append(
+                        base::FilePath::FromUTF8Unsafe(kPsstJsonFileName))));
+          run_loop.Quit();
+        });
 
-    EXPECT_EQ(load_future.Get<1>().size(), kTestPsstRulesCount);
-    EXPECT_EQ(load_future.Get<0>(),
-              ReadFile(GetTestDataDirBase().Append(
-                  base::FilePath::FromUTF8Unsafe(kPsstJsonFileName))));
+    psst_rule_registry().LoadRules(GetTestDataDirBase(), mock_callback.Get());
+    run_loop.Run();
   }
 
-  base::test::TestFuture<std::unique_ptr<MatchedRule>> match_future;
+  base::RunLoop run_loop;
+  CheckIfMatchTestCallback mock_callback;
   NoMatchedRulesTestCallback no_matched_rules_mock_calback;
   EXPECT_CALL(no_matched_rules_mock_calback, Run).Times(0);
+  EXPECT_CALL(mock_callback, Run)
+      .Times(1)
+      .WillOnce([&](std::unique_ptr<MatchedRule> matched_rule) {
+        // Rule has not been loaded correctly(wrong scripts path), so it should
+        // not be matched.
+        ASSERT_FALSE(matched_rule);
+        run_loop.Quit();
+      });
 
   psst_rule_registry().CheckIfMatch(GURL("https://url.test"),
-                                    match_future.GetCallback(),
+                                    mock_callback.Get(),
                                     no_matched_rules_mock_calback.Get());
-
-  // Rule has not been loaded correctly(wrong scripts path), so it should
-  // not be matched.
-  ASSERT_FALSE(match_future.Take());
+  run_loop.Run();
 }
 
 TEST_F(PsstRuleRegistryUnitTest, DoNotMatchRuleIfNotExists) {
   {
-    LoadRulesTestFuture load_future;
-    psst_rule_registry().LoadRules(
-        GetTestDataDirBase(),
-        load_future
-            .GetCallback<const std::string&, const std::vector<PsstRule>&>());
+    LoadRulesTestCallback mock_callback;
+    base::RunLoop run_loop;
+    EXPECT_CALL(mock_callback, Run)
+        .Times(1)
+        .WillOnce([&](const std::string& data,
+                      const std::vector<PsstRule>& rules) {
+          EXPECT_EQ(rules.size(), kTestPsstRulesCount);
+          EXPECT_EQ(data,
+                    ReadFile(GetTestDataDirBase().Append(
+                        base::FilePath::FromUTF8Unsafe(kPsstJsonFileName))));
+          run_loop.Quit();
+        });
 
-    EXPECT_EQ(load_future.Get<1>().size(), kTestPsstRulesCount);
-    EXPECT_EQ(load_future.Get<0>(),
-              ReadFile(GetTestDataDirBase().Append(
-                  base::FilePath::FromUTF8Unsafe(kPsstJsonFileName))));
+    psst_rule_registry().LoadRules(GetTestDataDirBase(), mock_callback.Get());
+    run_loop.Run();
   }
 
   CheckIfMatchTestCallback mock_callback;

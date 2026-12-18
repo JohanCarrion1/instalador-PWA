@@ -10,8 +10,7 @@
   class="cr-row first"
   pref-key="[[verticalTabsEnabledPrefKey_]]"
   label="$i18n{appearanceSettingsTabsUseVerticalTabs}"
-  no-set-pref
-  on-settings-boolean-control-change="onVerticalTabsToggleChange_">
+  disabled="[[!verticalTabsToggleEnabled_]]">
 </settings-toggle-button>
 <template
   is="dom-if"

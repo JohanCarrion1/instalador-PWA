@@ -56,7 +56,7 @@ class BraveTemplateURLServiceUtilTest : public testing::Test {
 
 void TestDefaultOrder(const TemplateURL::OwnedTemplateURLVector& template_urls,
                       const std::vector<std::string>& keywords) {
-  ASSERT_EQ(template_urls.size(), keywords.size());
+  EXPECT_EQ(template_urls.size(), keywords.size());
 
   for (size_t i = 0; i < template_urls.size(); i++) {
     EXPECT_EQ(template_urls[i]->keyword(), base::ASCIIToUTF16(keywords[i]));

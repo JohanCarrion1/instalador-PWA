@@ -145,7 +145,7 @@ class ZCashShieldSyncServiceTest : public testing::Test {
         fvk, observer_->GetWeakPtr());
 
     // Ensure previous OrchardStorage is destroyed on background thread
-    zcash_wallet_service().sync_state().FlushPostedTasksForTesting();
+    task_environment_.RunUntilIdle();
   }
 
   ZCashShieldSyncService* sync_service() { return sync_service_.get(); }
@@ -229,10 +229,6 @@ class ZCashShieldSyncServiceTest : public testing::Test {
 };
 
 TEST_F(ZCashShieldSyncServiceTest, ScanBlocks) {
-  base::test::ScopedFeatureList feature_list;
-  feature_list.InitAndEnableFeatureWithParameters(
-      features::kBraveWalletZCashFeature, {{"zcash_ironwood_enabled", "true"}});
-
   auto mock_block_scanner = CreateMockOrchardBlockScannerProxy();
 
   sync_service()->SetOrchardBlockScannerProxyForTesting(
@@ -276,14 +272,11 @@ TEST_F(ZCashShieldSyncServiceTest, ScanBlocks) {
       });
 
   {
-    base::test::TestFuture<void> sync_finished;
-    EXPECT_CALL(zcash_wallet_service(), OnSyncFinished(EqualsMojo(account())))
-        .WillOnce([&] { sync_finished.SetValue(); });
+    EXPECT_CALL(zcash_wallet_service(), OnSyncFinished(EqualsMojo(account())));
     sync_service()->StartSyncing(std::nullopt);
-    ASSERT_TRUE(sync_finished.Wait());
+    task_environment_.RunUntilIdle();
 
     auto sync_status = sync_service()->GetSyncStatus();
-    ASSERT_TRUE(sync_status);
     EXPECT_EQ(sync_status->spendable_balance, 30u);
   }
 
@@ -291,6 +284,7 @@ TEST_F(ZCashShieldSyncServiceTest, ScanBlocks) {
 
   // Resume scanning
   ResetSyncService();
+  task_environment_.RunUntilIdle();
 
   ON_CALL(zcash_rpc(), GetLatestBlock(_, _))
       .WillByDefault([](const std::string& chain_id,
@@ -350,14 +344,11 @@ TEST_F(ZCashShieldSyncServiceTest, ScanBlocks) {
 
   // Continue scanning
   {
-    base::test::TestFuture<void> sync_finished;
-    EXPECT_CALL(zcash_wallet_service(), OnSyncFinished(EqualsMojo(account())))
-        .WillOnce([&] { sync_finished.SetValue(); });
+    EXPECT_CALL(zcash_wallet_service(), OnSyncFinished(EqualsMojo(account())));
     sync_service()->StartSyncing(std::nullopt);
-    ASSERT_TRUE(sync_finished.Wait());
+    task_environment_.RunUntilIdle();
 
     auto sync_status = sync_service()->GetSyncStatus();
-    ASSERT_TRUE(sync_status);
     EXPECT_EQ(sync_status->spendable_balance, 180u);
   }
 
@@ -421,14 +412,11 @@ TEST_F(ZCashShieldSyncServiceTest, ScanBlocks) {
           })));
 
   {
-    base::test::TestFuture<void> sync_finished;
-    EXPECT_CALL(zcash_wallet_service(), OnSyncFinished(EqualsMojo(account())))
-        .WillOnce([&] { sync_finished.SetValue(); });
+    EXPECT_CALL(zcash_wallet_service(), OnSyncFinished(EqualsMojo(account())));
     sync_service()->StartSyncing(std::nullopt);
-    ASSERT_TRUE(sync_finished.Wait());
+    task_environment_.RunUntilIdle();
 
     auto sync_status = sync_service()->GetSyncStatus();
-    ASSERT_TRUE(sync_status);
     EXPECT_EQ(sync_status->spendable_balance, 200u);
   }
 
@@ -496,14 +484,12 @@ TEST_F(ZCashShieldSyncServiceTest, ScanBlocks) {
           })));
 
   {
-    base::test::TestFuture<void> sync_finished;
-    EXPECT_CALL(zcash_wallet_service(), OnSyncFinished(EqualsMojo(account())))
-        .WillOnce([&] { sync_finished.SetValue(); });
+    EXPECT_CALL(zcash_wallet_service(), OnSyncFinished(EqualsMojo(account())));
     sync_service()->StartSyncing(std::nullopt);
-    ASSERT_TRUE(sync_finished.Wait());
+    task_environment_.RunUntilIdle();
 
     auto sync_status = sync_service()->GetSyncStatus();
-    ASSERT_TRUE(sync_status);
+    EXPECT_TRUE(sync_status);
     EXPECT_EQ(sync_status->spendable_balance, 160u);
   }
   testing::Mock::VerifyAndClearExpectations(&zcash_wallet_service());
@@ -835,10 +821,7 @@ TEST_F(ZCashShieldSyncServiceTest, GetSpendableBalance_IronwoodDisabled) {
   EXPECT_EQ(sync_service()->GetSpendableBalance().ValueOrDie(), 100u);
 }
 
-using ZCashShieldSyncServiceDeathTest = ZCashShieldSyncServiceTest;
-
-TEST_F(ZCashShieldSyncServiceDeathTest,
-       GetSpendableBalance_IronwoodMissingBundle) {
+TEST_F(ZCashShieldSyncServiceTest, GetSpendableBalance_IronwoodMissingBundle) {
   base::test::ScopedFeatureList feature_list;
   feature_list.InitAndEnableFeatureWithParameters(
       features::kBraveWalletZCashFeature, {{"zcash_ironwood_enabled", "true"}});

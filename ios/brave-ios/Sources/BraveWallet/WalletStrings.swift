@@ -2821,13 +2821,21 @@ extension Strings {
       comment:
         "The title on top of a separater, and the transaction details will be displayed below the separater."
     )
-    public static let signMessageUnexpectedCharactersWarning = NSLocalizedString(
-      "wallet.signMessageUnexpectedCharactersWarning",
+    public static let signMessageRequestUnknownUnicodeWarning = NSLocalizedString(
+      "wallet.signMessageRequestUnknownUnicodeWarning",
       tableName: "BraveWallet",
       bundle: .module,
-      value: "Unexpected characters detected",
+      value: "Non-ASCII characters detected!",
       comment:
-        "A warning message to tell users that the sign request message contains null bytes, newlines, or non-ascii characters."
+        "A warning message to tell users that the sign request message contains non-ascii characters."
+    )
+    public static let signMessageConsecutiveNewlineWarning = NSLocalizedString(
+      "wallet.signMessageConsecutiveNewlineWarning",
+      tableName: "BraveWallet",
+      bundle: .module,
+      value: "Consecutive newline characters detected!",
+      comment:
+        "A warning message to tell users that the sign request message contains consecutive new-line characters."
     )
     public static let signMessageShowUnknownUnicode = NSLocalizedString(
       "wallet.signMessageShowUnknownUnicode",

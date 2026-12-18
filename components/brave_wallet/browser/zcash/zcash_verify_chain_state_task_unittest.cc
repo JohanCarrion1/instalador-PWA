@@ -10,9 +10,9 @@
 #include <vector>
 
 #include "base/files/scoped_temp_dir.h"
+#include "base/test/bind.h"
+#include "base/test/mock_callback.h"
 #include "base/test/task_environment.h"
-#include "base/test/test_future.h"
-#include "base/types/expected.h"
 #include "brave/components/brave_wallet/browser/internal/orchard_sync_state.h"
 #include "brave/components/brave_wallet/browser/internal/orchard_test_utils.h"
 #include "brave/components/brave_wallet/browser/zcash/zcash_rpc.h"
@@ -34,11 +34,6 @@ namespace {
 
 constexpr uint32_t kLatestScannedBlock = kNu5BlockUpdate + 10000u;
 constexpr char kLatestScannedBlockHash[] = "0x00bbaa";
-
-using VerifyChainStateFuture =
-    base::test::TestFuture<base::expected<bool, ZCashShieldSyncService::Error>>;
-using StorageResultFuture = base::test::TestFuture<
-    base::expected<OrchardStorage::Result, OrchardStorage::Error>>;
 
 class MockZCashRPC : public ZCashRpc {
  public:
@@ -91,26 +86,28 @@ class ZCashVerifyChainStateTaskTest : public testing::Test {
     sync_state_ = OrchardSyncState::SequenceBound(
         OrchardSyncState::CreateSyncStateSequence(),
         std::move(mocked_sync_state));
-    ASSERT_NO_FATAL_FAILURE(InitSyncState());
+    InitSyncState();
   }
 
   void InitSyncState() {
-    StorageResultFuture register_future;
+    auto lambda = base::BindLambdaForTesting(
+        [&](base::expected<OrchardStorage::Result, OrchardStorage::Error>
+                result) {
+          EXPECT_EQ(OrchardStorage::Result::kSuccess, result.value());
+        });
     sync_state_.AsyncCall(&OrchardSyncState::RegisterAccount)
         .WithArgs(account_id_.Clone(), kNu5BlockUpdate + 1)
-        .Then(register_future.GetCallback());
+        .Then(std::move(lambda));
 
     OrchardBlockScanner::Result result = CreateResultForTesting(
         OrchardTreeState(), std::vector<OrchardCommitment>(),
         kLatestScannedBlock, kLatestScannedBlockHash);
-    StorageResultFuture apply_future;
     sync_state_.AsyncCall(&OrchardSyncState::ApplyScanResults)
         .WithArgs(account_id_.Clone(), std::move(result))
-        .Then(apply_future.GetCallback());
-
-    ASSERT_TRUE(register_future.Get().has_value());
-    EXPECT_EQ(OrchardStorage::Result::kSuccess, register_future.Get().value());
-    EXPECT_TRUE(apply_future.Get().has_value());
+        .Then(base::BindLambdaForTesting(
+            [&](base::expected<OrchardStorage::Result, OrchardStorage::Error>
+                    r) { EXPECT_TRUE(r.has_value()); }));
+    task_environment().RunUntilIdle();
   }
 
   ZCashActionContext CreateContext() {
@@ -167,14 +164,22 @@ TEST_F(ZCashVerifyChainStateTaskTest, NoReorg) {
 
   ZCashActionContext context = CreateContext();
 
-  VerifyChainStateFuture future;
+  base::MockCallback<
+      ZCashVerifyChainStateTask::ZCashVerifyChainStateTaskCallback>
+      callback;
+  EXPECT_CALL(callback, Run(testing::_))
+      .Times(1)
+      .WillRepeatedly(
+          [&](base::expected<bool, ZCashShieldSyncService::Error> result) {
+            EXPECT_TRUE(result.has_value());
+          });
 
   EXPECT_CALL(mocked_sync_state(), Rewind(_, _, _)).Times(0);
 
-  auto task = ZCashVerifyChainStateTask(context, future.GetCallback());
+  auto task = ZCashVerifyChainStateTask(context, callback.Get());
   task.Start();
 
-  EXPECT_TRUE(future.Get().has_value());
+  task_environment().RunUntilIdle();
 }
 
 TEST_F(ZCashVerifyChainStateTaskTest, Reorg_ChainTipBeforeLatestScannedBlock) {
@@ -216,9 +221,17 @@ TEST_F(ZCashVerifyChainStateTaskTest, Reorg_ChainTipBeforeLatestScannedBlock) {
 
   ZCashActionContext context = CreateContext();
 
-  VerifyChainStateFuture future;
+  base::MockCallback<
+      ZCashVerifyChainStateTask::ZCashVerifyChainStateTaskCallback>
+      callback;
+  EXPECT_CALL(callback, Run(testing::_))
+      .Times(1)
+      .WillRepeatedly(
+          [&](base::expected<bool, ZCashShieldSyncService::Error> result) {
+            EXPECT_TRUE(result.has_value());
+          });
 
-  auto task = ZCashVerifyChainStateTask(context, future.GetCallback());
+  auto task = ZCashVerifyChainStateTask(context, callback.Get());
   task.Start();
 
   EXPECT_CALL(mocked_sync_state(),
@@ -226,7 +239,7 @@ TEST_F(ZCashVerifyChainStateTaskTest, Reorg_ChainTipBeforeLatestScannedBlock) {
                      Eq("0x2200bbaa")))
       .Times(1);
 
-  EXPECT_TRUE(future.Get().has_value());
+  task_environment().RunUntilIdle();
 }
 
 TEST_F(ZCashVerifyChainStateTaskTest, Reorg_ChainTipAfterLatestScannedBlock) {
@@ -270,9 +283,17 @@ TEST_F(ZCashVerifyChainStateTaskTest, Reorg_ChainTipAfterLatestScannedBlock) {
 
   ZCashActionContext context = CreateContext();
 
-  VerifyChainStateFuture future;
+  base::MockCallback<
+      ZCashVerifyChainStateTask::ZCashVerifyChainStateTaskCallback>
+      callback;
+  EXPECT_CALL(callback, Run(testing::_))
+      .Times(1)
+      .WillRepeatedly(
+          [&](base::expected<bool, ZCashShieldSyncService::Error> result) {
+            EXPECT_TRUE(result.has_value());
+          });
 
-  auto task = ZCashVerifyChainStateTask(context, future.GetCallback());
+  auto task = ZCashVerifyChainStateTask(context, callback.Get());
   task.Start();
 
   EXPECT_CALL(mocked_sync_state(),
@@ -280,7 +301,7 @@ TEST_F(ZCashVerifyChainStateTaskTest, Reorg_ChainTipAfterLatestScannedBlock) {
                      Eq("0x2200bbaa")))
       .Times(1);
 
-  EXPECT_TRUE(future.Get().has_value());
+  task_environment().RunUntilIdle();
 }
 
 TEST_F(ZCashVerifyChainStateTaskTest, Reorg_LatestBlockHashChanged) {
@@ -321,9 +342,17 @@ TEST_F(ZCashVerifyChainStateTaskTest, Reorg_LatestBlockHashChanged) {
 
   ZCashActionContext context = CreateContext();
 
-  VerifyChainStateFuture future;
+  base::MockCallback<
+      ZCashVerifyChainStateTask::ZCashVerifyChainStateTaskCallback>
+      callback;
+  EXPECT_CALL(callback, Run(testing::_))
+      .Times(1)
+      .WillRepeatedly(
+          [&](base::expected<bool, ZCashShieldSyncService::Error> result) {
+            EXPECT_TRUE(result.has_value());
+          });
 
-  auto task = ZCashVerifyChainStateTask(context, future.GetCallback());
+  auto task = ZCashVerifyChainStateTask(context, callback.Get());
   task.Start();
 
   EXPECT_CALL(mocked_sync_state(),
@@ -331,7 +360,7 @@ TEST_F(ZCashVerifyChainStateTaskTest, Reorg_LatestBlockHashChanged) {
                      Eq("0x2211")))
       .Times(1);
 
-  EXPECT_TRUE(future.Get().has_value());
+  task_environment().RunUntilIdle();
 }
 
 TEST_F(ZCashVerifyChainStateTaskTest, Error_CheckpointIdFailed) {
@@ -366,14 +395,22 @@ TEST_F(ZCashVerifyChainStateTaskTest, Error_CheckpointIdFailed) {
 
   ZCashActionContext context = CreateContext();
 
-  VerifyChainStateFuture future;
+  base::MockCallback<
+      ZCashVerifyChainStateTask::ZCashVerifyChainStateTaskCallback>
+      callback;
+  EXPECT_CALL(callback, Run(testing::_))
+      .Times(1)
+      .WillRepeatedly(
+          [&](base::expected<bool, ZCashShieldSyncService::Error> result) {
+            EXPECT_FALSE(result.has_value());
+          });
 
-  auto task = ZCashVerifyChainStateTask(context, future.GetCallback());
+  auto task = ZCashVerifyChainStateTask(context, callback.Get());
   task.Start();
 
   EXPECT_CALL(mocked_sync_state(), Rewind(_, _, _)).Times(0);
 
-  EXPECT_FALSE(future.Get().has_value());
+  task_environment().RunUntilIdle();
 }
 
 TEST_F(ZCashVerifyChainStateTaskTest, Error_NoCheckpointId) {
@@ -408,14 +445,22 @@ TEST_F(ZCashVerifyChainStateTaskTest, Error_NoCheckpointId) {
 
   ZCashActionContext context = CreateContext();
 
-  VerifyChainStateFuture future;
+  base::MockCallback<
+      ZCashVerifyChainStateTask::ZCashVerifyChainStateTaskCallback>
+      callback;
+  EXPECT_CALL(callback, Run(testing::_))
+      .Times(1)
+      .WillRepeatedly(
+          [&](base::expected<bool, ZCashShieldSyncService::Error> result) {
+            EXPECT_FALSE(result.has_value());
+          });
 
-  auto task = ZCashVerifyChainStateTask(context, future.GetCallback());
+  auto task = ZCashVerifyChainStateTask(context, callback.Get());
   task.Start();
 
   EXPECT_CALL(mocked_sync_state(), Rewind(_, _, _)).Times(0);
 
-  EXPECT_FALSE(future.Get().has_value());
+  task_environment().RunUntilIdle();
 }
 
 TEST_F(ZCashVerifyChainStateTaskTest, Error_LatestBlockFailed) {
@@ -456,14 +501,22 @@ TEST_F(ZCashVerifyChainStateTaskTest, Error_LatestBlockFailed) {
 
   ZCashActionContext context = CreateContext();
 
-  VerifyChainStateFuture future;
+  base::MockCallback<
+      ZCashVerifyChainStateTask::ZCashVerifyChainStateTaskCallback>
+      callback;
+  EXPECT_CALL(callback, Run(testing::_))
+      .Times(1)
+      .WillRepeatedly(
+          [&](base::expected<bool, ZCashShieldSyncService::Error> result) {
+            EXPECT_FALSE(result.has_value());
+          });
 
-  auto task = ZCashVerifyChainStateTask(context, future.GetCallback());
+  auto task = ZCashVerifyChainStateTask(context, callback.Get());
   task.Start();
 
   EXPECT_CALL(mocked_sync_state(), Rewind(_, _, _)).Times(0);
 
-  EXPECT_FALSE(future.Get().has_value());
+  task_environment().RunUntilIdle();
 }
 
 TEST_F(ZCashVerifyChainStateTaskTest, Error_TreeStateFailed) {
@@ -490,14 +543,22 @@ TEST_F(ZCashVerifyChainStateTaskTest, Error_TreeStateFailed) {
 
   ZCashActionContext context = CreateContext();
 
-  VerifyChainStateFuture future;
+  base::MockCallback<
+      ZCashVerifyChainStateTask::ZCashVerifyChainStateTaskCallback>
+      callback;
+  EXPECT_CALL(callback, Run(testing::_))
+      .Times(1)
+      .WillRepeatedly(
+          [&](base::expected<bool, ZCashShieldSyncService::Error> result) {
+            EXPECT_FALSE(result.has_value());
+          });
 
-  auto task = ZCashVerifyChainStateTask(context, future.GetCallback());
+  auto task = ZCashVerifyChainStateTask(context, callback.Get());
   task.Start();
 
   EXPECT_CALL(mocked_sync_state(), Rewind(_, _, _)).Times(0);
 
-  EXPECT_FALSE(future.Get().has_value());
+  task_environment().RunUntilIdle();
 }
 
 }  // namespace brave_wallet

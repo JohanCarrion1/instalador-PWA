@@ -74,11 +74,8 @@ void BraveWaybackMachineTabHelper::FetchSnapshotInfo() {
   wayback_machine_url_fetcher_.Fetch(web_contents()->GetVisibleURL());
 }
 
-void BraveWaybackMachineTabHelper::MaybeNavigateToSnapshot() {
-  if (!snapshot_info_ || wayback_state_ == WaybackState::kLoaded) {
-    return;
-  }
-
+void BraveWaybackMachineTabHelper::NavigateToSnapshot() {
+  CHECK_EQ(wayback_state_, WaybackState::kFound);
   const GURL url = snapshot_info_->url;
   SetWaybackState(WaybackState::kLoaded);
 

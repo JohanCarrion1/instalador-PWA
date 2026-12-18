@@ -6,25 +6,19 @@
 #ifndef BRAVE_BROWSER_UI_BRAVE_VPN_BRAVE_VPN_CONTROLLER_H_
 #define BRAVE_BROWSER_UI_BRAVE_VPN_BRAVE_VPN_CONTROLLER_H_
 
-#include <memory>
-
-#include "base/memory/raw_ref.h"
+#include "base/memory/raw_ptr.h"
 #include "brave/components/brave_vpn/common/mojom/brave_vpn.mojom.h"
-#include "components/prefs/pref_change_registrar.h"
 #include "ui/base/unowned_user_data/scoped_unowned_user_data.h"
 
+class BraveBrowserView;
+class BrowserView;
 class BrowserWindowInterface;
-class WebUIBubbleManager;
-
-namespace views {
-class View;
-}  // namespace views
 
 class BraveVPNController {
  public:
   DECLARE_USER_DATA(BraveVPNController);
 
-  explicit BraveVPNController(BrowserWindowInterface& browser);
+  explicit BraveVPNController(BrowserView* browser_view);
   ~BraveVPNController();
   BraveVPNController(const BraveVPNController&) = delete;
   BraveVPNController& operator=(const BraveVPNController&) = delete;
@@ -32,24 +26,13 @@ class BraveVPNController {
   // Returns the instance owned by `browser`, or nullptr.
   static BraveVPNController* From(BrowserWindowInterface* browser);
 
-  // Toggles the VPN panel. Pass true to `show_select` to open it on the server
-  // selection.
   void ShowBraveVPNBubble(bool show_select = false);
   void OpenVPNAccountPage(brave_vpn::mojom::ManageURLType type);
 
-  views::View* GetAnchorViewForTesting() { return GetAnchorView(); }
-
  private:
-  // The VPN toolbar button while it is shown, otherwise the app menu button.
-  views::View* GetAnchorView();
+  BraveBrowserView* GetBraveBrowserView();
 
-  // The bubble manager keeps the anchor it was shown from, so it is recreated
-  // when the anchor changes.
-  void ResetBubbleManager();
-
-  const raw_ref<BrowserWindowInterface> browser_;
-  PrefChangeRegistrar pref_change_registrar_;
-  std::unique_ptr<WebUIBubbleManager> webui_bubble_manager_;
+  raw_ptr<BrowserView> browser_view_ = nullptr;
   ui::ScopedUnownedUserData<BraveVPNController> scoped_unowned_user_data_;
 };
 

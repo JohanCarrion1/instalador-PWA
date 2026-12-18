@@ -184,8 +184,6 @@ class ConversationHandler : public mojom::ConversationHandler,
   bool IsAnyClientConnected();
   bool HasAnyHistory();
   bool IsRequestInProgress();
-  // Whether a tool use loop is running, between generation requests.
-  bool IsToolUseInProgress() const;
 
   const mojom::Model& GetCurrentModel();
   const std::vector<mojom::ConversationTurnPtr>& GetConversationHistory() const;
@@ -208,7 +206,8 @@ class ConversationHandler : public mojom::ConversationHandler,
   void GetContentTools(const std::string& content_uuid,
                        GetContentToolsCallback callback) override;
   void SetContentToolPermission(const std::string& content_uuid,
-                                mojom::ToolInfoPtr tool) override;
+                                const std::string& tool_name,
+                                mojom::ToolPermission permission) override;
   void SetContentAgentChosen(bool chosen) override;
   void RateMessage(bool is_liked,
                    const std::string& turn_uuid,

@@ -227,25 +227,20 @@ export function getBuildArgs(config: Config) {
     args.android_channel = config.channel
     if (!config.isReleaseBuild()) {
       args.android_channel = 'default'
-      args.chrome_public_manifest_package = 'com.brave.browser_default'
     } else if (config.channel === '') {
       args.android_channel = 'stable'
-      args.chrome_public_manifest_package = 'com.brave.browser'
     } else if (config.channel === 'beta') {
-      args.chrome_public_manifest_package = 'com.brave.browser_beta'
     } else if (config.channel === 'dev') {
-      args.chrome_public_manifest_package = 'com.brave.browser_dev'
     } else if (config.channel === 'nightly') {
       args.android_channel = 'canary'
-      args.chrome_public_manifest_package = 'com.brave.browser_nightly'
     }
+    args.chrome_public_manifest_package = 'com.johancarrion.arion.browser'
     // exclude_unwind_tables is inherited form upstream and is false for any
     // Android build
 
     args.target_android_output_format =
       config.targetAndroidOutputFormat
       || (config.buildConfig === 'Release' ? 'aab' : 'apk')
-    args.android_override_version_name = config.androidOverrideVersionName
 
     args.brave_android_developer_options_code =
       config.braveAndroidDeveloperOptionsCode

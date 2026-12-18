@@ -32,13 +32,9 @@ class NetworkManagerTests: XCTestCase {
 
     let exp = XCTestExpectation(description: "testDataRequestUrl")
     Task {
-      do {
-        let (data, response) = try await self.manager.dataRequest(with: self.url)
-        XCTAssertEqual(self.data, data)
-        XCTAssertEqual(testResponse, response)
-      } catch {
-        XCTFail(error.localizedDescription)
-      }
+      let (data, response) = try await self.manager.dataRequest(with: self.url)
+      XCTAssertEqual(self.data, data)
+      XCTAssertEqual(testResponse, response)
       exp.fulfill()
     }
 

@@ -429,7 +429,6 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
       registry);
   // autofill
   registry->RegisterBooleanPref(kBraveAutofillPrivateWindows, true);
-  registry->RegisterBooleanPref(kBravePasswordManagerFillEnabled, true);
   // appearance
   registry->RegisterBooleanPref(kShowBookmarksButton, true);
 

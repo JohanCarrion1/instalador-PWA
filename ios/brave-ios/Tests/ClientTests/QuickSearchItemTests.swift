@@ -20,8 +20,6 @@ class QuickSearchItemTests: XCTestCase {
     Preferences.Search.defaultPrivateEngineName.reset()
     Preferences.Search.disabledEngines.reset()
     Preferences.Search.orderedEngines.reset()
-    Preferences.Search.quickSearchOrder.reset()
-    Preferences.Search.quickSearchDisabled.reset()
   }
 
   // MARK: - Helpers
@@ -45,16 +43,10 @@ class QuickSearchItemTests: XCTestCase {
   private func makeDataSource(
     engines: [OpenSearchEngine],
     defaultEngineName: String? = nil,
-    storedOrder: [QuickSearchItemID]? = nil,
-    disabledIDs: [QuickSearchItemID] = [],
+    disabledEngineNames: [String] = [],
     isPrivate: Bool = false
   ) -> SearchSuggestionDataSource {
-    if let storedOrder {
-      Preferences.Search.quickSearchOrder.value = storedOrder.map(\.rawValue)
-    }
-    if !disabledIDs.isEmpty {
-      Preferences.Search.quickSearchDisabled.value = disabledIDs.map(\.rawValue)
-    }
+    Preferences.Search.disabledEngines.value = disabledEngineNames
     let searchEngines = SearchEngines()
     searchEngines.orderedEngines = engines
     if let defaultEngineName {
@@ -143,7 +135,7 @@ class QuickSearchItemTests: XCTestCase {
         makeEngine(engineID: "ddg", shortName: "DuckDuckGo"),
       ],
       defaultEngineName: "google.com",
-      disabledIDs: [.engine("bing.com")]
+      disabledEngineNames: ["Bing"]
     )
 
     XCTAssertEqual(
@@ -152,7 +144,6 @@ class QuickSearchItemTests: XCTestCase {
     )
   }
 
-  /// The default engine is pinned first and is never subject to the disabled list.
   func testQuickSearchItemsPrependsDefaultEngineWhenDisabled() {
     let dataSource = makeDataSource(
       engines: [
@@ -160,46 +151,12 @@ class QuickSearchItemTests: XCTestCase {
         makeEngine(engineID: "bing.com", shortName: "Bing"),
       ],
       defaultEngineName: "google.com",
-      disabledIDs: [.engine("google.com")]
+      disabledEngineNames: ["Google"]
     )
 
     XCTAssertEqual(
       dataSource.quickSearchItems.map(\.id),
       [.engine("google.com"), .engine("bing.com")]
-    )
-  }
-
-  func testQuickSearchItemsAppliesStoredOrderAfterDefaultEngine() {
-    let dataSource = makeDataSource(
-      engines: [
-        makeEngine(engineID: "google.com", shortName: "Google"),
-        makeEngine(engineID: "bing.com", shortName: "Bing"),
-        makeEngine(engineID: "ddg", shortName: "DuckDuckGo"),
-      ],
-      defaultEngineName: "google.com",
-      storedOrder: [.engine("ddg"), .engine("google.com"), .engine("bing.com")]
-    )
-
-    XCTAssertEqual(
-      dataSource.quickSearchItems.map(\.id),
-      [.engine("google.com"), .engine("ddg"), .engine("bing.com")]
-    )
-  }
-
-  /// Switching the default engine must not drop the previous default's stored position.
-  func testQuickSearchItemsDoesNotDuplicateDefaultEngine() {
-    let dataSource = makeDataSource(
-      engines: [
-        makeEngine(engineID: "google.com", shortName: "Google"),
-        makeEngine(engineID: "bing.com", shortName: "Bing"),
-      ],
-      defaultEngineName: "bing.com",
-      storedOrder: [.engine("google.com"), .engine("bing.com")]
-    )
-
-    XCTAssertEqual(
-      dataSource.quickSearchItems.map(\.id),
-      [.engine("bing.com"), .engine("google.com")]
     )
   }
 
@@ -209,20 +166,6 @@ class QuickSearchItemTests: XCTestCase {
     let dataSource = makeDataSource(
       engines: [makeEngine(engineID: "google.com", shortName: "Google")],
       defaultEngineName: "google.com"
-    )
-
-    XCTAssertEqual(dataSource.quickSearchItems.map(\.id), [.engine("google.com")])
-    XCTAssertFalse(dataSource.hasQuickSearchEngines)
-  }
-
-  func testHasQuickSearchEnginesIsFalseWhenEverythingElseIsDisabled() {
-    let dataSource = makeDataSource(
-      engines: [
-        makeEngine(engineID: "google.com", shortName: "Google"),
-        makeEngine(engineID: "bing.com", shortName: "Bing"),
-      ],
-      defaultEngineName: "google.com",
-      disabledIDs: [.engine("bing.com")]
     )
 
     XCTAssertEqual(dataSource.quickSearchItems.map(\.id), [.engine("google.com")])

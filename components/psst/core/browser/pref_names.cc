@@ -12,7 +12,6 @@ namespace psst {
 void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterBooleanPref(prefs::kPsstEnabled, true);
   registry->RegisterIntegerPref(prefs::kPsstInfobarShownCounter, 0);
-  registry->RegisterIntegerPref(prefs::kPsstInfobarDeclineCounter, 0);
 }
 
 }  // namespace psst

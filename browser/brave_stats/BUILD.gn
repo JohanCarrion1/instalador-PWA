@@ -77,10 +77,7 @@ source_set("brave_stats") {
       "//brave/browser/brave_stats/brave_stats_updater.cc",
       "//brave/browser/brave_stats/brave_stats_updater.h",
     ]
-    deps += [
-      "//brave/browser:brave_browser_features",
-      "//chrome/browser/net",
-    ]
+    deps += [ "//chrome/browser/net" ]
   }
 
   if (enable_brave_wallet) {

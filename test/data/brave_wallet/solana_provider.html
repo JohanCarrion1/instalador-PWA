@@ -2,7 +2,6 @@
 
 <script>
   var connectedAccount = ''
-  var connectPromise = Promise.resolve()
   var signMessageResult = ''
   var signAndSendTransactionResult = ''
   var signTransactionResult = ''
@@ -30,7 +29,7 @@
   }
 
   function solanaConnect() {
-    connectPromise = window.braveSolana.connect().then(result => {
+    window.braveSolana.connect().then(result => {
         connectedAccount = result.publicKey.toString()
     }).catch(error => {
         connectedAccount = ''
@@ -45,8 +44,7 @@
       return false
   }
 
-  async function getConnectedAccount() {
-    await connectPromise
+  function getConnectedAccount() {
     return connectedAccount;
   }
 

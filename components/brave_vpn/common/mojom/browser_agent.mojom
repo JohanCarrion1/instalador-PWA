@@ -22,7 +22,6 @@ enum VpnConnectionState {
   kConnected,
   kDisconnecting,
   kConnecting,
-  kWaitingRetry,
   kConnectFailed,
   kInternalError,
 };

@@ -475,7 +475,6 @@ extension BrowserViewController {
           folder: bookmarkManager.lastVisitedFolder(),
           bookmarkManager: bookmarkManager,
           bookmarkImporter: BookmarkImporterFactory.get(profile: profileController.profile),
-          bookmarkExporter: .init(profile: profileController.profile),
           isPrivateBrowsing: privateBrowsingManager.isPrivateBrowsing
         )
         vc.toolbarUrlActionsDelegate = self

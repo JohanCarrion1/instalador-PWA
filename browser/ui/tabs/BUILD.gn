@@ -15,7 +15,6 @@ import("//brave/components/playlist/core/common/buildflags/buildflags.gni")
 import("//brave/components/psst/buildflags/buildflags.gni")
 import("//brave/components/request_otr/common/buildflags/buildflags.gni")
 import("//brave/components/speedreader/common/buildflags/buildflags.gni")
-import("//brave/components/tabs//buildflags/buildflags.gni")
 import("//brave/components/tor/buildflags/buildflags.gni")
 import("//brave/components/web_discovery/buildflags/buildflags.gni")
 import("//build/config/ui.gni")
@@ -62,13 +61,8 @@ source_set("tabs_public") {
     sources += [
       "public/before_unload_ignore_controller.h",
       "public/closing_last_tab_controller.h",
-      "public/tab_cycling_controller.h",
     ]
-    public_deps += [
-      "//chrome/browser/ui/tabs:tab_strip_model_observer",
-      "//ui/events",
-      "//ui/views",
-    ]
+    public_deps += [ "//chrome/browser/ui/tabs:tab_strip_model_observer" ]
   }
 }
 
@@ -81,12 +75,10 @@ if (!is_android) {
       "brave_tab_features.cc",
       "closing_last_tab_controller.cc",
       "shared_pinned_tab_utils.cc",
-      "tab_cycling_controller.cc",
       "vertical_tab_controller.cc",
     ]
 
     deps = [
-      ":tab_strip",
       ":tabs_public",
       "//brave/browser:tab_helpers_header",
       "//brave/browser/brave_shields",
@@ -119,7 +111,6 @@ if (!is_android) {
       "//chrome/browser/ui:ui_features",
       "//chrome/browser/ui:unload_controller",
       "//chrome/browser/ui/browser_window",
-      "//chrome/browser/ui/exclusive_access",
       "//chrome/browser/ui/page_action",
       "//chrome/browser/ui/side_panel:side_panel_views_dependent",
       "//chrome/browser/ui/tabs",
@@ -228,10 +219,6 @@ if (!is_android) {
       # this.
       deps += [ "//brave/browser/ui" ]
     }
-
-    if (enable_brave_tree_tabs) {
-      deps += [ "//brave/browser/ui/views/tabs:tree_tab_view_utils" ]
-    }
   }
 
   # This source set is counterpart to the upstream `tab_strip` source set.
@@ -242,7 +229,7 @@ if (!is_android) {
     ]
 
     deps = [
-      ":tabs_public",
+      "//brave/browser/ui:brave_browser_window_header",
       "//brave/browser/ui:brave_tab_prefs",
       "//brave/components/tabs",
       "//chrome/browser/ui:browser_window_header",

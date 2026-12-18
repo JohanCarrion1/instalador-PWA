@@ -93,7 +93,6 @@
 #endif
 
 #if BUILDFLAG(ENABLE_BRAVE_VPN)
-#include "brave/browser/ui/brave_vpn/brave_vpn_controller.h"
 #include "brave/browser/ui/views/toolbar/brave_vpn_button.h"
 #include "brave/components/brave_vpn/common/brave_vpn_utils.h"
 #include "brave/components/brave_vpn/common/features.h"
@@ -254,13 +253,13 @@ IN_PROC_BROWSER_TEST_F(BraveToolbarViewTest_VPNEnabled, VPNButtonVisibility) {
   // Button is visible by default.
   EXPECT_TRUE(prefs->GetBoolean(brave_vpn::prefs::kBraveVPNShowButton));
   EXPECT_TRUE(toolbar->brave_vpn_button()->GetVisible());
-  EXPECT_EQ(BraveVPNController::From(browser())->GetAnchorViewForTesting(),
+  EXPECT_EQ(browser_view->GetAnchorViewForBraveVPNPanel(),
             toolbar->brave_vpn_button());
 
   // Hide button.
   prefs->SetBoolean(brave_vpn::prefs::kBraveVPNShowButton, false);
   EXPECT_FALSE(toolbar->brave_vpn_button()->GetVisible());
-  EXPECT_EQ(BraveVPNController::From(browser())->GetAnchorViewForTesting(),
+  EXPECT_EQ(browser_view->GetAnchorViewForBraveVPNPanel(),
             static_cast<views::View*>(toolbar->app_menu_button()));
   // Show button.
   prefs->SetBoolean(brave_vpn::prefs::kBraveVPNShowButton, true);
@@ -435,6 +434,7 @@ IN_PROC_BROWSER_TEST_F(BraveToolbarViewTest_AIChatEnabled,
   EXPECT_EQ(1U, GlobalBrowserCollection::GetInstance()->GetSize());
   ui_test_utils::BrowserCreatedObserver browser_creation_observer;
   profiles::SwitchToGuestProfile(base::DoNothing());
+  base::RunLoop().RunUntilIdle();
   browser_creation_observer.Wait();
   EXPECT_EQ(2U, GlobalBrowserCollection::GetInstance()->GetSize());
 
@@ -444,7 +444,7 @@ IN_PROC_BROWSER_TEST_F(BraveToolbarViewTest_AIChatEnabled,
 
   // Access the browser with the Guest profile and re-init test for it.
   BrowserWindowInterface* browser = ui_test_utils::FindAnyBrowser(guest, true);
-  ASSERT_TRUE(browser);
+  EXPECT_TRUE(browser);
   Init(browser);
   EXPECT_EQ(false, is_ai_chat_button_shown(browser));
 }
@@ -565,6 +565,7 @@ IN_PROC_BROWSER_TEST_F(BraveToolbarViewTest, AvatarButtonIsShownGuestProfile) {
   EXPECT_EQ(1U, GlobalBrowserCollection::GetInstance()->GetSize());
   ui_test_utils::BrowserCreatedObserver browser_creation_observer;
   profiles::SwitchToGuestProfile(base::DoNothing());
+  base::RunLoop().RunUntilIdle();
   browser_creation_observer.Wait();
   EXPECT_EQ(2U, GlobalBrowserCollection::GetInstance()->GetSize());
 
@@ -574,7 +575,7 @@ IN_PROC_BROWSER_TEST_F(BraveToolbarViewTest, AvatarButtonIsShownGuestProfile) {
 
   // Access the browser with the Guest profile and re-init test for it.
   BrowserWindowInterface* browser = ui_test_utils::FindAnyBrowser(guest, true);
-  ASSERT_TRUE(browser);
+  EXPECT_TRUE(browser);
   Init(browser);
   EXPECT_EQ(true, is_avatar_button_shown());
 }
@@ -604,13 +605,14 @@ IN_PROC_BROWSER_TEST_F(BraveToolbarViewTest,
       base::DoNothing(),
       /*always_create=*/false,
       /*is_new_profile=*/true, /*open_command_line_urls=*/false, &new_profile);
+  base::RunLoop().RunUntilIdle();
   browser_creation_observer.Wait();
   EXPECT_EQ(2U, GlobalBrowserCollection::GetInstance()->GetSize());
 
   // Check it's shown in second profile
   BrowserWindowInterface* browser =
       ui_test_utils::FindAnyBrowser(&new_profile, true);
-  ASSERT_TRUE(browser);
+  EXPECT_TRUE(browser);
   Init(browser);
   EXPECT_EQ(true, is_avatar_button_shown());
 
@@ -620,11 +622,8 @@ IN_PROC_BROWSER_TEST_F(BraveToolbarViewTest,
   ASSERT_TRUE(!!avatar);
   views::View* app_menu = toolbar_view_->app_menu_button();
   ASSERT_TRUE(!!app_menu);
-  const auto avatar_index = toolbar_view_->GetIndexOf(avatar);
-  const auto app_menu_index = toolbar_view_->GetIndexOf(app_menu);
-  ASSERT_TRUE(avatar_index.has_value());
-  ASSERT_TRUE(app_menu_index.has_value());
-  EXPECT_EQ(*avatar_index + 1, *app_menu_index);
+  EXPECT_EQ(toolbar_view_->GetIndexOf(avatar).value(),
+            toolbar_view_->GetIndexOf(app_menu).value() - 1ul);
 
   // Check avatar button's size.
   const int avatar_size =
@@ -921,18 +920,8 @@ class BraveToolbarViewTest_WorkspacesEnabled : public BraveToolbarViewTest {
   base::test::ScopedFeatureList scoped_feature_list_;
 };
 
-class BraveToolbarViewTest_WorkspacesDisabled : public BraveToolbarViewTest {
- public:
-  BraveToolbarViewTest_WorkspacesDisabled() {
-    scoped_feature_list_.InitAndDisableFeature(features::kWorkspaces);
-  }
-
- protected:
-  base::test::ScopedFeatureList scoped_feature_list_;
-};
-
 // Without kWorkspaces the button is never created.
-IN_PROC_BROWSER_TEST_F(BraveToolbarViewTest_WorkspacesDisabled,
+IN_PROC_BROWSER_TEST_F(BraveToolbarViewTest,
                        WorkspacesButtonAbsentWhenFeatureDisabled) {
   EXPECT_EQ(toolbar_view_->workspaces_button_for_testing(), nullptr);
 }

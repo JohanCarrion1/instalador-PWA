@@ -22,6 +22,7 @@ brave_android_manifest_includes = [
 ]
 
 brave_chrome_java_deps = [
+  "//brave/arion-installer:installer_java",
   "//brave/android:qrreader_java",
   "//brave/android:settings_insets_java",
   "//brave/android/java/org/chromium/chrome/browser/accessibility:java",
@@ -44,7 +45,6 @@ brave_chrome_java_deps = [
   "//brave/browser/notifications/android:brave_java",
   "//brave/browser/notifications/android:java",
   "//brave/browser/ntp_customization:java",
-  "//brave/browser/omaha/android:java",
   "//brave/browser/password_entry_edit:public_java",
   "//brave/browser/quick_search_engines/android:java",
   "//brave/browser/safe_browsing/android/java/src/org/chromium/chrome/browser/safe_browsing/settings:java",
@@ -135,6 +135,7 @@ brave_components_browser_ui_site_settings_java_deps =
     [ "//brave/android:settings_insets_java" ]
 
 brave_chrome_app_java_resources_deps = [
+  "//brave/arion-installer:java_resources",
   "//brave/android:java_resources",
   "//brave/android/nala:java_resources",
   "//brave/browser/custom_search_engines/android:java_resources",

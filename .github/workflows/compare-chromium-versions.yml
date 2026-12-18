@@ -30,16 +30,11 @@ jobs:
           target_ver="$(chromium_ver "${GITHUB_BASE_REF:?}")"
 
           comment() { gh pr comment "${PR_NUMBER:?}" -R "${GITHUB_REPOSITORY:?}" -b "Chromium major version is behind target branch ($pr_ver vs $target_ver). Please rebase."; }
-          remove_mismatch_label() {
-            if has_label; then
-              label remove
-            fi
-          }
-          success() { status notice "${1:?}: CI ✅ | Merge ✅"; remove_mismatch_label; }
+          success() { status notice "${1:?}: CI ✅ | Merge ✅"; label remove; }
 
           failure() {
               case "${1:?}" in
-                  runci) ci=✅; remove_mismatch_label;;
+                  runci) ci=✅; label remove;;
                   *) has_label || comment; ci=🚫; label add;;
               esac
               status error "${2:?}: CI $ci | Merge 🚫"

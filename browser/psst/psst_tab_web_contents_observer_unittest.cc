@@ -28,7 +28,6 @@
 #include "base/values.h"
 #include "brave/browser/psst/psst_settings_service_factory.h"
 #include "brave/components/psst/core/browser/pref_names.h"
-#include "brave/components/psst/core/browser/psst_log_service.h"
 #include "brave/components/psst/core/browser/psst_rule_registry.h"
 #include "brave/components/psst/core/common/features.h"
 #include "brave/components/psst/core/common/psst_script_responses.h"
@@ -298,13 +297,10 @@ class PsstTabWebContentsObserverUnitTestBase
     variations_service_ = std::make_unique<variations::TestVariationsService>(
         &variations_local_state_, metrics_state_manager_.get());
 
-    log_service_ = std::make_unique<PsstLogService>();
-
     psst_web_contents_observer_ = base::WrapUnique<PsstTabWebContentsObserver>(
         new PsstTabWebContentsObserver(
             mock_tab, rule_registry_.get(), psst_settings_service_,
-            variations_service_.get(), log_service_.get(),
-            std::move(ui_delegate)));
+            variations_service_.get(), std::move(ui_delegate)));
     psst_web_contents_observer_->SetInjectScriptCallback(
         inject_script_callback_.Get());
     psst_web_contents_observer_->SetInjectAsyncScriptCallback(
@@ -314,7 +310,6 @@ class PsstTabWebContentsObserverUnitTestBase
   void TearDown() override {
     ui_delegate_ = nullptr;
     psst_web_contents_observer_.reset();
-    log_service_.reset();
     psst_settings_service_ = nullptr;
     ChromeRenderViewHostTestHarness::TearDown();
   }
@@ -359,8 +354,6 @@ class PsstTabWebContentsObserverUnitTestBase
     return variations_service_.get();
   }
 
-  PsstLogService* log_service() { return log_service_.get(); }
-
   PsstTabWebContentsObserver* observer() {
     return psst_web_contents_observer_.get();
   }
@@ -375,8 +368,6 @@ class PsstTabWebContentsObserverUnitTestBase
   base::MockCallback<PsstTabWebContentsObserver::InjectScriptAsyncCallback>
       inject_async_script_callback_;
   std::unique_ptr<MockPsstRuleRegistry> rule_registry_;
-  // Declared before the observer, which holds a raw pointer to it.
-  std::unique_ptr<PsstLogService> log_service_;
   std::unique_ptr<PsstTabWebContentsObserver> psst_web_contents_observer_;
   sync_preferences::TestingPrefServiceSyncable prefs_;
   raw_ptr<PsstSettingsService> psst_settings_service_;
@@ -459,7 +450,7 @@ TEST_F(PsstTabWebContentsObserverUnitTest, CreateForRegularBrowserContext) {
   EXPECT_NE(PsstTabWebContentsObserver::MaybeCreate(
                 mock_tab_interface(), browser_context(),
                 std::make_unique<MockUiDelegate>(), psst_settings_service(),
-                variations_service(), log_service(), 2),
+                variations_service(), 2),
             nullptr);
 }
 
@@ -471,11 +462,11 @@ TEST_F(PsstTabWebContentsObserverUnitTest,
   auto web_contents = content::WebContentsTester::CreateTestWebContents(
       otr_profile, site_instance);
 
-  EXPECT_EQ(PsstTabWebContentsObserver::MaybeCreate(
-                mock_tab_interface(), otr_profile,
-                std::make_unique<MockUiDelegate>(), psst_settings_service(),
-                variations_service(), /*log_service=*/nullptr, 2),
-            nullptr);
+  EXPECT_EQ(
+      PsstTabWebContentsObserver::MaybeCreate(
+          mock_tab_interface(), otr_profile, std::make_unique<MockUiDelegate>(),
+          psst_settings_service(), variations_service(), 2),
+      nullptr);
 }
 
 TEST_F(PsstTabWebContentsObserverUnitTest,
@@ -1227,7 +1218,7 @@ TEST_F(PsstTabWebContentsObserverUnitTest, UiDelegateUpdateTasksCalled) {
   EXPECT_EQ(progress, progress_future.Take());
 
   const auto& applied_tasks = applied_tasks_future.Take();
-  ASSERT_EQ(1u, applied_tasks.size());
+  EXPECT_EQ(1u, applied_tasks.size());
   EXPECT_EQ(url_.spec(), applied_tasks[0].url);
   EXPECT_EQ(task_description, applied_tasks[0].description);
 }
@@ -1651,7 +1642,7 @@ TEST_F(PsstTabWebContentsObserverFeatureDisabledUnitTest, DontCreate) {
   EXPECT_EQ(PsstTabWebContentsObserver::MaybeCreate(
                 mock_tab_interface(), browser_context(),
                 std::make_unique<MockUiDelegate>(), psst_settings_service(),
-                variations_service(), /*log_service=*/nullptr, 2),
+                variations_service(), 2),
             nullptr);
 }
 

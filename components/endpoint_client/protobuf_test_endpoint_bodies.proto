@@ -11,11 +11,9 @@ package endpoint_client;
 
 // Schemas for Protobuf bodies used by test endpoints.
 
-message ProtobufNonEmptyRequestBody {
+message ProtobufRequestBody {
   string request = 1;
 }
-
-message ProtobufEmptyRequestBody {}
 
 message ProtobufSuccessBody {
   string success = 1;

@@ -1,10 +1,10 @@
 diff --git a/services/network/network_context.cc b/services/network/network_context.cc
-index 68d93ae1a6be2dc681d0ff51f7a3946dbb6d8269..31b889b65efab4e2312ccdc811fe45e66886f9b1 100644
+index 512fd635fa8cc0bee2a38608a5145dda3bbd8cb9..c872bf38dbb5161638bdf51c759efd4eabf3fb34 100644
 --- a/services/network/network_context.cc
 +++ b/services/network/network_context.cc
-@@ -817,6 +817,8 @@ NetworkContext::NetworkContext(
-       std::move(on_url_request_context_builder_configured),
-       params_->bound_network);
+@@ -884,6 +884,8 @@ NetworkContext::NetworkContext(
+       session_cleanup_cookie_store,
+       std::move(on_url_request_context_builder_configured));
    url_request_context_ = url_request_context_owner_.url_request_context.get();
 +  url_request_context_->set_tor_mode(
 +      ToURLRequestContextTorMode(params_->tor_mode));
