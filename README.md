@@ -28,7 +28,7 @@ La app usa un filtro integrado de dominios. En **Listas de bloqueo** puedes impo
 
 ## ChatGPT Web
 
-El APK **ChatGPT Web** abre `https://chatgpt.com/` en el navegador de Android. Usa una pestaña personalizada cuando hay un navegador compatible y una pestaña normal en el resto de los casos. El navegador gestiona el inicio de sesión y conserva sus cookies.
+El APK **ChatGPT Web** abre `https://chatgpt.com/` en una vista con zoom del **80 %**. El botón **Abrir en navegador** permite usar la sesión y el inicio de sesión del navegador de Android. La vista del APK y el navegador mantienen sesiones separadas.
 
 ## APK y compilación
 

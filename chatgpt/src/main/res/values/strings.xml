@@ -2,5 +2,7 @@
 <resources>
     <string name="app_name">ChatGPT Web</string>
     <string name="browser_missing">Para abrir chatgpt.com e iniciar sesión, necesitas un navegador web habilitado en tu teléfono.</string>
+    <string name="open_in_browser">Abrir en navegador</string>
+    <string name="browser_session">El navegador usa su propia sesión de ChatGPT.</string>
     <color name="chat_background">#13182B</color>
 </resources>

@@ -21,5 +21,6 @@ android {
 }
 
 dependencies {
+    implementation(project(":core"))
     implementation("androidx.browser:browser:1.8.0")
 }
