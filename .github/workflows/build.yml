@@ -37,6 +37,28 @@ jobs:
         with:
           gradle-version: "9.4.1"
 
+      - name: Compilar MiMo Studio de prueba y para firma
+        if: github.ref_type != 'tag'
+        run: >
+          gradle :pwa:assembleDebug :pwa:assembleRelease -PmimoPreview=true
+          "-PpwaVersion=$((GITHUB_RUN_NUMBER + 2))" --no-daemon --stacktrace
+
+      - name: Subir MiMo Studio de prueba
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MiMo-Studio-prueba
+          path: pwa/build/outputs/apk/debug/pwa-debug.apk
+          if-no-files-found: error
+
+      - name: Subir MiMo Studio para firma local
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MiMo-Studio-sin-firma
+          path: pwa/build/outputs/apk/release/pwa-release-unsigned.apk
+          if-no-files-found: error
+
       - name: Probar el generador de APK y las reglas de bloqueo
         run: gradle :apkkit:test :core:testDebugUnitTest --no-daemon --stacktrace
 
@@ -102,18 +124,6 @@ jobs:
         with:
           name: Arion-arm64
           path: ${{ runner.temp }}/Arion-arm64.apk
-          if-no-files-found: error
-
-      - name: Compilar MiMo Studio de prueba
-        if: github.ref_type != 'tag'
-        run: gradle :pwa:assembleDebug -PmimoPreview=true --no-daemon --stacktrace
-
-      - name: Subir MiMo Studio de prueba
-        if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v4
-        with:
-          name: MiMo-Studio-prueba
-          path: pwa/build/outputs/apk/debug/pwa-debug.apk
           if-no-files-found: error
 
       - name: Firmar y verificar la actualización de Arion

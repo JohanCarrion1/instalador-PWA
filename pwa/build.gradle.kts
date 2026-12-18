@@ -26,7 +26,7 @@ android {
     }
 
     if (mimoPreview) {
-        sourceSets.getByName("debug") {
+        sourceSets.getByName("main") {
             assets.srcDir("src/mimo/assets")
             res.srcDir("src/mimo/res")
         }
@@ -46,7 +46,11 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = if (keystorePath != null) signingConfigs.getByName("pwa") else signingConfigs.getByName("debug")
+            signingConfig = when {
+                mimoPreview -> null
+                keystorePath != null -> signingConfigs.getByName("pwa")
+                else -> signingConfigs.getByName("debug")
+            }
         }
     }
 
