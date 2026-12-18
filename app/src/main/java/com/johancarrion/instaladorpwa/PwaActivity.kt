@@ -20,6 +20,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import com.johancarrion.core.MimoResponseLayout
 
 /** Abre una PWA a pantalla completa, sin barra de direcciones. Cada URL tiene su propia tarea. */
 class PwaActivity : Activity() {
@@ -77,7 +78,16 @@ class PwaActivity : Activity() {
 
         web.setDownloadListener { downloadUrl, _, _, _, _ -> openExternal(Uri.parse(downloadUrl)) }
 
+        val mimoResponseLayout = MimoResponseLayout(web)
         web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String?) {
+                mimoResponseLayout.apply(url)
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                mimoResponseLayout.apply(url)
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val u = request.url
                 val scheme = u.scheme ?: return false

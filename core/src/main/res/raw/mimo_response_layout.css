@@ -1,0 +1,5 @@
+#root .markdown-prose,
+#root .markdown-prose :is(p, li, blockquote, tbody, td, th, .break-all) {
+    word-break: normal !important;
+    overflow-wrap: anywhere !important;
+}

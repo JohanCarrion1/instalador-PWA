@@ -58,6 +58,7 @@ class WebHost(
     }
 
     val web: WebView = WebView(activity)
+    private val mimoResponseLayout = MimoResponseLayout(web)
 
     /** Banderas de las barras del sistema a restaurar al salir de pantalla completa. */
     var normalSystemUiFlags: Int = 0
@@ -217,6 +218,7 @@ class WebHost(
         override fun onPageFinished(view: WebView, url: String?) {
             CookieManager.getInstance().flush()
             if (!popup) {
+                mimoResponseLayout.apply(url)
                 if (url != null) {
                     listener.onUrl(url)
                     listener.onPageFinished(url)
@@ -226,7 +228,10 @@ class WebHost(
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-            if (!popup && url != null) listener.onUrl(url) // cambios de ruta en SPAs (#/ruta)
+            if (!popup && url != null) {
+                mimoResponseLayout.apply(url)
+                listener.onUrl(url)
+            }
         }
 
         override fun onLoadResource(view: WebView, url: String?) {
