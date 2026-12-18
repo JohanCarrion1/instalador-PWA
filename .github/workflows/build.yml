@@ -52,6 +52,22 @@ jobs:
           gradle :app:assembleDebug :app:assembleRelease
           "-ParionVersionCode=$((GITHUB_RUN_NUMBER + 2))" --no-daemon --stacktrace
 
+      - name: Preparar archivos para la primera firma de Arion
+        if: github.event_name == 'pull_request'
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          mkdir -p app/build/firma-local
+          cp app/build/outputs/apk/release/app-release-unsigned.apk app/build/firma-local/
+          cp "$BT/lib/apksigner.jar" app/build/firma-local/
+
+      - name: Subir APK sin firma para firma local
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Arion-firma-local
+          path: app/build/firma-local/
+          if-no-files-found: error
+
       - name: Verificar APK de pruebas y plantilla
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
@@ -80,21 +96,25 @@ jobs:
         id: arion_signature
         if: >-
           github.ref == 'refs/heads/instalador-android' &&
-          ((github.event_name == 'push' && vars.ARION_CERT_SHA256 != '') ||
-           (github.event_name == 'workflow_dispatch' && inputs.sign_update))
+          (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.sign_update))
         env:
-          ARION_CERT_SHA256: ${{ vars.ARION_CERT_SHA256 }}
           ARION_KEYSTORE_BASE64: ${{ secrets.ARION_KEYSTORE_BASE64 }}
           ARION_KEYSTORE_PASSWORD: ${{ secrets.ARION_KEYSTORE_PASSWORD }}
           ARION_KEY_ALIAS: ${{ secrets.ARION_KEY_ALIAS }}
           ARION_KEY_PASSWORD: ${{ secrets.ARION_KEY_PASSWORD }}
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          if [[ -z "$ARION_KEYSTORE_BASE64" && "$GITHUB_EVENT_NAME" == push ]]; then
+            echo "La firma en Actions se habilita con los secretos de Arion."
+            exit 0
+          fi
+          export ARION_CERT_SHA256=$(cat tools/arion-release.sha256)
           bash tools/sign_arion_update.sh "$BT/apksigner" \
             app/build/outputs/apk/release/app-release-unsigned.apk app/build/signed/Arion.apk
+          echo "signed=true" >> "$GITHUB_OUTPUT"
 
       - name: Subir actualización firmada de Arion
-        if: steps.arion_signature.outcome == 'success'
+        if: steps.arion_signature.outputs.signed == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: Arion-actualizacion

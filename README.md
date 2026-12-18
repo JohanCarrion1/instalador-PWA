@@ -24,8 +24,8 @@ Las apps usan Android WebView. La compatibilidad con notificaciones push, cámar
 
 ## Firma de las actualizaciones de Arion
 
-Android exige que cada actualización conserve el certificado del APK instalado. Obtén su huella con `apksigner verify --print-certs Arion-anterior.apk` y guarda el valor **Signer #1 certificate SHA-256 digest** en la variable de GitHub Actions `ARION_CERT_SHA256`.
+Android exige que cada actualización conserve el certificado del APK instalado. El certificado de esta serie de versiones está fijado en [`tools/arion-release.sha256`](tools/arion-release.sha256). Puedes comprobar cualquier APK con `apksigner verify --print-certs Arion.apk`.
 
-En los secretos de **Settings → Secrets and variables → Actions**, añade el almacén original codificado en Base64 como `ARION_KEYSTORE_BASE64`, su contraseña como `ARION_KEYSTORE_PASSWORD` y el alias como `ARION_KEY_ALIAS`. Si la contraseña de la clave es distinta de la del almacén, añade `ARION_KEY_PASSWORD`.
+En los secretos de **Settings → Secrets and variables → Actions**, añade el almacén `arion-release.jks` codificado en Base64 como `ARION_KEYSTORE_BASE64`, su contraseña como `ARION_KEYSTORE_PASSWORD` y el alias `arion` como `ARION_KEY_ALIAS`. Si la contraseña de la clave es distinta de la del almacén, añade `ARION_KEY_PASSWORD`.
 
-Con estos valores, un push a `instalador-android` genera el artefacto `Arion-actualizacion` con un código de versión creciente. Actions verifica la huella del APK firmado antes de publicarlo. Si solo se conserva el APK instalado y se perdió su clave privada, esa instalación requiere una migración a una nueva firma.
+Con estos valores, un push a `instalador-android` genera el artefacto `Arion-actualizacion` con un código de versión creciente. Actions verifica la huella del APK firmado antes de publicarlo. Guarda el almacén y la contraseña en un lugar privado para conservar la compatibilidad de las siguientes versiones.
