@@ -31,7 +31,8 @@ unset ARION_KEYSTORE_BASE64
     "$unsigned_apk"
 
 certificates=$("$apksigner" verify --print-certs "$work_dir/Arion.apk")
-actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$certificates")
+actual=$(sed -nE 's/^.*certificate SHA-256 digest:[[:space:]]*([[:xdigit:]]{64})$/\1/p' <<< "$certificates" |
+    tr '[:upper:]' '[:lower:]' | sort -u)
 if [[ ${actual,,} != "$expected" ]]; then
     echo "El certificado del APK generado no coincide con el del APK instalado." >&2
     printf 'SHA-256 esperado: %s\nSHA-256 obtenido: %s\n' "$expected" "$actual" >&2

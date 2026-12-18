@@ -52,20 +52,12 @@ jobs:
           gradle :app:assembleDebug :app:assembleRelease
           "-ParionVersionCode=$((GITHUB_RUN_NUMBER + 2))" --no-daemon --stacktrace
 
-      - name: Preparar archivos para la primera firma de Arion
-        if: github.event_name == 'pull_request'
-        run: |
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          mkdir -p app/build/firma-local
-          cp app/build/outputs/apk/release/app-release-unsigned.apk app/build/firma-local/
-          cp "$BT/lib/apksigner.jar" app/build/firma-local/
-
-      - name: Subir APK sin firma para firma local
+      - name: Subir APK de Arion para firma local
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: Arion-firma-local
-          path: app/build/firma-local/
+          name: Arion-sin-firma
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
 
       - name: Verificar APK de pruebas y plantilla
