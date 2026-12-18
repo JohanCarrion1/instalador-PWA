@@ -26,9 +26,11 @@ android {
     }
 
     if (mimoPreview) {
-        sourceSets.getByName("main") {
-            assets.srcDir("src/mimo/assets")
-            res.srcDir("src/mimo/res")
+        for (variant in listOf("debug", "release")) {
+            sourceSets.getByName(variant) {
+                assets.srcDir("src/mimo/assets")
+                res.srcDir("src/mimo/res")
+            }
         }
     }
 
