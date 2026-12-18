@@ -37,10 +37,10 @@ jobs:
         with:
           gradle-version: "9.4.1"
 
-      - name: Compilar MiMo Studio de prueba y para firma
+      - name: Compilar MiMo Studio y ChatGPT Web
         if: github.ref_type != 'tag'
         run: |
-          gradle :pwa:assembleDebug :pwa:assembleRelease -PmimoPreview=true \
+          gradle :pwa:assembleDebug :pwa:assembleRelease :chatgpt:assembleRelease -PmimoPreview=true \
             "-PpwaVersion=$((GITHUB_RUN_NUMBER + 2))" --no-daemon --stacktrace
           mv pwa/build/outputs/apk/release/pwa-release-unsigned.apk "$RUNNER_TEMP/MiMo-Studio-unsigned.apk"
 
@@ -58,6 +58,14 @@ jobs:
         with:
           name: MiMo-Studio-sin-firma
           path: ${{ runner.temp }}/MiMo-Studio-unsigned.apk
+          if-no-files-found: error
+
+      - name: Subir ChatGPT Web para firma local
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChatGPT-Web-sin-firma
+          path: chatgpt/build/outputs/apk/release/chatgpt-release-unsigned.apk
           if-no-files-found: error
 
       - name: Probar el generador de APK y las reglas de bloqueo
@@ -146,6 +154,8 @@ jobs:
           export ARION_CERT_SHA256=$(cat tools/arion-release.sha256)
           bash tools/sign_arion_update.sh "$BT/apksigner" \
             app/build/outputs/apk/release/app-release-unsigned.apk app/build/signed/Arion.apk
+          bash tools/sign_arion_update.sh "$BT/apksigner" \
+            chatgpt/build/outputs/apk/release/chatgpt-release-unsigned.apk chatgpt/build/signed/ChatGPT-Web.apk
           echo "signed=true" >> "$GITHUB_OUTPUT"
 
       - name: Subir actualización firmada de Arion
@@ -154,6 +164,14 @@ jobs:
         with:
           name: Arion-actualizacion
           path: app/build/signed/Arion.apk
+          if-no-files-found: error
+
+      - name: Subir actualización firmada de ChatGPT Web
+        if: steps.arion_signature.outputs.signed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChatGPT-Web-actualizacion
+          path: chatgpt/build/signed/ChatGPT-Web.apk
           if-no-files-found: error
 
   publicar-arm64:

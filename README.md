@@ -26,6 +26,10 @@ En **⋮ → Extensiones** puedes instalar complementos firmados de Mozilla, act
 
 La app usa un filtro integrado de dominios. En **Listas de bloqueo** puedes importar un archivo hosts, una lista de dominios o reglas sin modificadores como `||anuncios.example.org^`. Las excepciones se escriben como `@@||dominio.example.org^`. Para aplicar cambios en una app ya instalada, vuelve a generarla con la misma URL.
 
+## ChatGPT Web
+
+El APK **ChatGPT Web** abre `https://chatgpt.com/` en el navegador de Android. Usa una pestaña personalizada cuando hay un navegador compatible y una pestaña normal en el resto de los casos. El navegador gestiona el inicio de sesión y conserva sus cookies.
+
 ## APK y compilación
 
 Las versiones de prueba etiquetadas como `arion-v*-arm64-pruebas` publican `Arion-arm64.apk` en [GitHub Releases](https://github.com/JohanCarrion1/instalador-PWA/releases) para instalarlo directamente.
