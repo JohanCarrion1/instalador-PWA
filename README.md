@@ -14,10 +14,18 @@ La app usa un filtro integrado de dominios. En **Listas de bloqueo** puedes impo
 
 ## APK y compilación
 
-[GitHub Actions](https://github.com/JohanCarrion1/instalador-PWA/actions?query=branch%3Ainstalador-android) publica el artefacto `instalador-pwa-apk` con `app-debug.apk`.
+[GitHub Actions](https://github.com/JohanCarrion1/instalador-PWA/actions?query=branch%3Ainstalador-android) publica el artefacto `Arion-pruebas` con `app-debug.apk`. La clave de esa compilación de pruebas se genera en el runner y puede variar entre ejecuciones.
 
 La misma ejecución publica el artefacto `MiMo-Studio-prueba`, que abre la web oficial de MiMo Studio. Tanto las apps independientes como los accesos directos aplican el [ajuste de salto de línea de MiMo Studio Web 1.6](https://github.com/JohanCarrion1/xiomi-mimo/blob/eb2b8557a8a46454e3ed296d120ad0294ba664e9/android/res/raw/response_layout.css) a las respuestas del chat. Tiene su propio paquete y se puede instalar junto a la versión publicada de MiMo Studio.
 
 Para compilar en local, usa JDK 17, Gradle 8.9 y Android SDK 34. Ejecuta `gradle :apkkit:test :core:testDebugUnitTest :app:assembleDebug`.
 
 Las apps usan Android WebView. La compatibilidad con notificaciones push, cámara, micrófono e inicio de sesión depende del sitio y del WebView del dispositivo.
+
+## Firma de las actualizaciones de Arion
+
+Android exige que cada actualización conserve el certificado del APK instalado. Obtén su huella con `apksigner verify --print-certs Arion-anterior.apk` y guarda el valor **Signer #1 certificate SHA-256 digest** en la variable de GitHub Actions `ARION_CERT_SHA256`.
+
+En los secretos de **Settings → Secrets and variables → Actions**, añade el almacén original codificado en Base64 como `ARION_KEYSTORE_BASE64`, su contraseña como `ARION_KEYSTORE_PASSWORD` y el alias como `ARION_KEY_ALIAS`. Si la contraseña de la clave es distinta de la del almacén, añade `ARION_KEY_PASSWORD`.
+
+Con estos valores, un push a `instalador-android` genera el artefacto `Arion-actualizacion` con un código de versión creciente. Actions verifica la huella del APK firmado antes de publicarlo. Si solo se conserva el APK instalado y se perdió su clave privada, esa instalación requiere una migración a una nueva firma.

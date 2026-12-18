@@ -19,7 +19,7 @@ android {
         applicationId = "com.johancarrion.instaladorpwa"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
+        versionCode = providers.gradleProperty("arionVersionCode").map { it.toInt() }.getOrElse(2)
         versionName = "1.1"
     }
 

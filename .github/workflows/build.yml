@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [instalador-android]
   workflow_dispatch:
+    inputs:
+      sign_update:
+        description: Firmar el APK con la clave original de Arion
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,16 +47,22 @@ jobs:
             "$BT/apksigner" verify --verbose --min-sdk-version 26 "$f"
           done
 
-      - name: Compilar APK (debug)
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - name: Compilar APK de prueba y actualización sin firma
+        run: >
+          gradle :app:assembleDebug :app:assembleRelease
+          "-ParionVersionCode=$((GITHUB_RUN_NUMBER + 2))" --no-daemon --stacktrace
 
-      - name: Comprobar que el instalador incluye la plantilla
-        run: unzip -t app/build/outputs/apk/debug/app-debug.apk assets/pwa-template.apk
+      - name: Verificar APK de pruebas y plantilla
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$BT/apksigner" verify --print-certs "$APK"
+          unzip -t "$APK" assets/pwa-template.apk
 
       - name: Subir APK
         uses: actions/upload-artifact@v4
         with:
-          name: instalador-pwa-apk
+          name: Arion-pruebas
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -63,4 +74,29 @@ jobs:
         with:
           name: MiMo-Studio-prueba
           path: pwa/build/outputs/apk/debug/pwa-debug.apk
+          if-no-files-found: error
+
+      - name: Firmar y verificar la actualización de Arion
+        id: arion_signature
+        if: >-
+          github.ref == 'refs/heads/instalador-android' &&
+          ((github.event_name == 'push' && vars.ARION_CERT_SHA256 != '') ||
+           (github.event_name == 'workflow_dispatch' && inputs.sign_update))
+        env:
+          ARION_CERT_SHA256: ${{ vars.ARION_CERT_SHA256 }}
+          ARION_KEYSTORE_BASE64: ${{ secrets.ARION_KEYSTORE_BASE64 }}
+          ARION_KEYSTORE_PASSWORD: ${{ secrets.ARION_KEYSTORE_PASSWORD }}
+          ARION_KEY_ALIAS: ${{ secrets.ARION_KEY_ALIAS }}
+          ARION_KEY_PASSWORD: ${{ secrets.ARION_KEY_PASSWORD }}
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          bash tools/sign_arion_update.sh "$BT/apksigner" \
+            app/build/outputs/apk/release/app-release-unsigned.apk app/build/signed/Arion.apk
+
+      - name: Subir actualización firmada de Arion
+        if: steps.arion_signature.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Arion-actualizacion
+          path: app/build/signed/Arion.apk
           if-no-files-found: error
