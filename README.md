@@ -28,7 +28,7 @@ La app usa un filtro integrado de dominios. En **Listas de bloqueo** puedes impo
 
 ## APK y compilación
 
-[GitHub Actions](https://github.com/JohanCarrion1/instalador-PWA/actions/workflows/build.yml) publica el artefacto `Arion-pruebas` con `app-debug.apk`. La clave de esa compilación de pruebas se genera en el runner y puede variar entre ejecuciones.
+[GitHub Actions](https://github.com/JohanCarrion1/instalador-PWA/actions/workflows/build.yml) publica `Arion-arm64` para teléfonos Android con procesador ARM de 64 bits y `Arion-pruebas` para todas las arquitecturas que admite Arion. La clave de esa compilación de pruebas se genera en el runner y puede variar entre ejecuciones.
 
 La misma ejecución publica el artefacto `MiMo-Studio-prueba`, que abre la web oficial de MiMo Studio. Tanto las apps independientes como los accesos directos aplican el [ajuste de salto de línea de MiMo Studio Web 1.6](https://github.com/JohanCarrion1/xiomi-mimo/blob/eb2b8557a8a46454e3ed296d120ad0294ba664e9/android/res/raw/response_layout.css) a las respuestas del chat. Tiene su propio paquete y se puede instalar junto a la versión publicada de MiMo Studio.
 

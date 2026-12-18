@@ -78,6 +78,28 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
+      - name: Compilar APK para teléfonos ARM64
+        run: >
+          gradle :app:assembleDebug -ParionArm64=true
+          "-ParionVersionCode=$((GITHUB_RUN_NUMBER + 2))" --no-daemon --stacktrace
+
+      - name: Verificar APK ARM64
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          ABIS=$(unzip -Z1 "$APK" | awk -F/ '/^lib\/[^/]+\/[^/]+\.so$/ { print $2 }' | sort -u)
+          test "$ABIS" = "arm64-v8a"
+          "$BT/apksigner" verify --print-certs "$APK"
+          unzip -t "$APK" assets/pwa-template.apk assets/page-tools/manifest.json lib/arm64-v8a/libxul.so
+          cp "$APK" "$RUNNER_TEMP/Arion-arm64.apk"
+
+      - name: Subir APK ARM64
+        uses: actions/upload-artifact@v4
+        with:
+          name: Arion-arm64
+          path: ${{ runner.temp }}/Arion-arm64.apk
+          if-no-files-found: error
+
       - name: Compilar MiMo Studio de prueba
         run: gradle :pwa:assembleDebug -PmimoPreview=true --no-daemon --stacktrace
 

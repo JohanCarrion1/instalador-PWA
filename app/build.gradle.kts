@@ -21,6 +21,9 @@ android {
         targetSdk = 34
         versionCode = providers.gradleProperty("arionVersionCode").map { it.toInt() }.getOrElse(2)
         versionName = "1.4"
+        if (providers.gradleProperty("arionArm64").orNull == "true") {
+            ndk.abiFilters.add("arm64-v8a")
+        }
     }
 
     packaging {
