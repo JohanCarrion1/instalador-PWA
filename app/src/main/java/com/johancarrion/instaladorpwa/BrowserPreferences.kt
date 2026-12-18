@@ -44,6 +44,20 @@ internal class BrowserPreferences(private val context: Context) {
 
     private fun engineKey(privateMode: Boolean) = if (privateMode) "private-engine" else "engine"
 
+    private val privateExceptions = mutableSetOf<String>()
+
+    fun siteBlockingPaused(host: String, privateMode: Boolean): Boolean =
+        if (privateMode) host in privateExceptions else prefs.getBoolean("blocking-paused:$host", false)
+
+    fun setSiteBlockingPaused(host: String, paused: Boolean, privateMode: Boolean) {
+        if (privateMode) {
+            if (paused) privateExceptions.add(host) else privateExceptions.remove(host)
+        } else {
+            if (paused) prefs.edit().putBoolean("blocking-paused:$host", true).apply()
+            else prefs.edit().remove("blocking-paused:$host").apply()
+        }
+    }
+
     var recentQuickLinks: Boolean
         get() = prefs.getBoolean("recent-quick-links", false)
         set(enabled) { prefs.edit().putBoolean("recent-quick-links", enabled).apply() }

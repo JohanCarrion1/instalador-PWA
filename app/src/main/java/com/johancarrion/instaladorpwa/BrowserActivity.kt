@@ -23,6 +23,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -61,6 +62,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
     private lateinit var suggestions: LinearLayout
     private lateinit var tabsLabel: TextView
     private lateinit var installButton: Button
+    private lateinit var protectionButton: ImageButton
     private lateinit var progressBar: ProgressBar
     private lateinit var page: FrameLayout
     private lateinit var home: BrowserHome
@@ -175,6 +177,11 @@ open class BrowserActivity : Activity(), WebHost.Listener {
         }
         addView(address, LinearLayout.LayoutParams(0, dp(48), 1f))
 
+        protectionButton = chromeIcon(R.drawable.arion_ic_shield_done_filled, "Protección del sitio") {
+            showSiteProtection()
+        }
+        addView(protectionButton, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(4) })
+
         installButton = toolbarButton("↓", "Instalar y crear acceso directo") {
             currentUrl?.let(::showInstallMenu)
         }.apply {
@@ -239,6 +246,14 @@ open class BrowserActivity : Activity(), WebHost.Listener {
         suggestions.addView(row, LinearLayout.LayoutParams(-1, -2))
     }
 
+    private fun chromeIcon(resource: Int, label: String, click: () -> Unit) = ImageButton(this).apply {
+        setImageResource(resource)
+        imageTintList = ColorStateList.valueOf(BrowserChrome.text)
+        background = BrowserChrome.button(this@BrowserActivity, BrowserChrome.surface, 14)
+        contentDescription = label
+        setOnClickListener { click() }
+    }
+
     private fun bottomBar() = LinearLayout(this).apply {
         setBackgroundColor(BrowserChrome.surface)
         gravity = Gravity.CENTER_VERTICAL
@@ -257,13 +272,15 @@ open class BrowserActivity : Activity(), WebHost.Listener {
             addView(control, LinearLayout.LayoutParams(0, dp(56), 1f))
         }
         action("⌂", "Inicio") { showHome() }
-        if (!privateBrowsing) action("☆", "Favoritos") { showRecords(ListName.FAVORITES, "Favoritos") }
-        action("⌕", "Buscar") {
+        if (!privateBrowsing) addView(chromeIcon(R.drawable.arion_ic_bookmark_menu_view, "Favoritos") {
+            showRecords(ListName.FAVORITES, "Favoritos")
+        }, LinearLayout.LayoutParams(0, dp(56), 1f))
+        addView(chromeIcon(R.drawable.arion_ic_search_21dp, "Buscar") {
             address.requestFocus()
             getSystemService(InputMethodManager::class.java).showSoftInput(address, InputMethodManager.SHOW_IMPLICIT)
-        }
+        }, LinearLayout.LayoutParams(0, dp(56), 1f))
         action("1", "Pestañas") { showTabs() }
-        action("⋮", "Más opciones") { showMenu() }
+        addView(chromeIcon(R.drawable.arion_ic_menu, "Más opciones", ::showMenu), LinearLayout.LayoutParams(0, dp(56), 1f))
     }
 
     private fun updateTabCount() {
@@ -319,7 +336,9 @@ open class BrowserActivity : Activity(), WebHost.Listener {
                 host.setDesktopSite(desktopSite)
                 host.reload()
             }
-            entry("Página", "Borrar almacenamiento del sitio", "×") { confirmClearSite(url) }
+            if (!privateBrowsing || !usesGecko) {
+                entry("Página", "Borrar almacenamiento del sitio", "×") { confirmClearSite(url) }
+            }
             entry("Página", "Abrir en otro navegador", "↗") { openInSystemBrowser(url) }
         }
         entry("Arion", "Configuración", "⚙") { showSettings() }
@@ -361,7 +380,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
                 configurePinchZoom({ currentUrl }, ::zoomLevel, ::saveZoom)
             }
         }
-        host.blockingEnabled = blockingEnabled
+        applySiteProtection(currentUrl?.takeUnless { showingHome })
         applyBrowserOptions()
         host.setDesktopSite(desktopSite)
     }
@@ -588,6 +607,36 @@ open class BrowserActivity : Activity(), WebHost.Listener {
         startActivity(Intent.createChooser(share, "Compartir página"))
     }
 
+    private fun showSiteProtection() {
+        val siteUrl = currentUrl?.takeUnless { showingHome } ?: return showProtection()
+        val site = PageZoom.siteHost(siteUrl) ?: return showProtection()
+        val enabled = blockingEnabled && !prefs.siteBlockingPaused(site, privateBrowsing)
+        val engineDescription = if (usesGecko) "Bloqueo de rastreadores de GeckoView"
+            else "Bloqueo de anuncios y rastreadores de Arion"
+        browserSettings.show("Protección del sitio", listOf(
+            BrowserSettings.Entry("", "Bloqueo en este sitio", engineDescription, checked = enabled) {
+                if (!blockingEnabled) {
+                    blockingEnabled = true
+                    protectionPreferences.edit().putBoolean("enabled", true).apply()
+                }
+                prefs.setSiteBlockingPaused(site, enabled, privateBrowsing)
+                applySiteProtection(siteUrl)
+                host.reload()
+                showSiteProtection()
+            },
+            BrowserSettings.Entry("", "Protección general", "$blockedRequests solicitudes bloqueadas") { showProtection() }
+        ), subtitle = site)
+    }
+
+    private fun applySiteProtection(url: String?) {
+        val site = url?.let(PageZoom::siteHost)
+        val enabled = blockingEnabled && (site == null || !prefs.siteBlockingPaused(site, privateBrowsing))
+        if (host.blockingEnabled != enabled) host.blockingEnabled = enabled
+        protectionButton.imageTintList = ColorStateList.valueOf(
+            if (enabled) BrowserChrome.accent else BrowserChrome.secondary
+        )
+    }
+
     private fun showProtection() {
         val label = if (blockingEnabled) "Pausar bloqueo" else "Activar bloqueo"
         AlertDialog.Builder(this).setTitle("Protección de Arion")
@@ -595,7 +644,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
             .setPositiveButton(label) { _, _ ->
                 blockingEnabled = !blockingEnabled
                 protectionPreferences.edit().putBoolean("enabled", blockingEnabled).apply()
-                host.blockingEnabled = blockingEnabled
+                applySiteProtection(currentUrl?.takeUnless { showingHome })
                 home.showProtection(blockingEnabled, blockedRequests)
                 if (!showingHome && currentUrl != null) host.reload()
             }
@@ -821,6 +870,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
 
     private fun showPage() {
         showingHome = false
+        applySiteProtection(currentUrl)
         home.visibility = View.GONE
         page.visibility = View.VISIBLE
         installButton.visibility = if (privateBrowsing) View.GONE else View.VISIBLE
@@ -833,6 +883,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
     private fun showHome(remember: Boolean = true) {
         if (remember && !showingHome) host.url?.let(::rememberPage)
         showingHome = true
+        applySiteProtection(null)
         hideKeyboard()
         page.visibility = View.GONE
         home.visibility = View.VISIBLE
@@ -875,6 +926,7 @@ open class BrowserActivity : Activity(), WebHost.Listener {
     override fun onUrl(url: String) {
         if (!isWebUrl(url)) return
         currentUrl = url
+        applySiteProtection(url)
         if (!showingHome && !address.hasFocus()) address.setText(url)
         installButton.isEnabled = true
     }

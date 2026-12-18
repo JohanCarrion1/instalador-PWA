@@ -20,7 +20,7 @@ Desde la barra inferior puedes ir a **Inicio**, favoritos, búsqueda, pestañas 
 
 Las instalaciones nuevas abren las webs con GeckoView. En **Configuración → Motor de navegación** puedes cambiar entre GeckoView y WebView de Android. Las instalaciones existentes conservan su motor al actualizar. Cada motor tiene su perfil y sus propias cookies. Las PWA con sesión compartida abren con el motor elegido en Arion. Las PWA en modo aislado siguen usando su propio WebView.
 
-En **⋮ → Extensiones** puedes instalar complementos firmados de Mozilla, activarlos, desactivarlos, quitarlos y elegir si pueden ejecutarse en incógnito. GeckoView usa su protección contra rastreadores y sus extensiones. Las listas de dominios del instalador se aplican al modo WebView y a las PWA aisladas.
+En **⋮ → Extensiones** puedes instalar complementos firmados de Mozilla, activarlos, desactivarlos, quitarlos y elegir si pueden ejecutarse en incógnito. GeckoView usa su protección contra rastreadores y sus extensiones. Las listas de dominios del instalador se aplican al modo WebView y a las PWA aisladas. El escudo junto a la barra de direcciones abre la protección del sitio y permite pausar o activar el bloqueo para ese dominio.
 
 ## Bloqueo de anuncios
 
@@ -43,3 +43,5 @@ Android exige que cada actualización conserve el certificado del APK instalado.
 En los secretos de **Settings → Secrets and variables → Actions**, añade el almacén `arion-release.jks` codificado en Base64 como `ARION_KEYSTORE_BASE64`, su contraseña como `ARION_KEYSTORE_PASSWORD` y el alias `arion` como `ARION_KEY_ALIAS`. Si la contraseña de la clave es distinta de la del almacén, añade `ARION_KEY_PASSWORD`.
 
 Con estos valores, un push a `instalador-android` genera el artefacto `Arion-actualizacion` con un código de versión creciente. Actions verifica la huella del APK firmado antes de publicarlo. Guarda el almacén y la contraseña en un lugar privado para conservar la compatibilidad de las siguientes versiones.
+
+Los iconos de menú, marcadores, búsqueda y protección proceden de [los recursos Android de Brave Core](https://github.com/brave/brave-core/tree/v1.101.67/android/java/brave-res/drawable), bajo MPL-2.0.

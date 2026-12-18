@@ -11,7 +11,10 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.view.Gravity
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import com.johancarrion.core.WebHost
 import org.json.JSONObject
@@ -43,7 +46,7 @@ internal class GeckoSurface(
     private var blockPopups = true
     private var fullScreen = false
     private var destroyed = false
-    private var mediaPermission: GeckoSession.PermissionDelegate.Callback? = null
+    private var mediaPermission: Pair<List<String>, GeckoSession.PermissionDelegate.Callback>? = null
     private var pendingFile: ((List<Uri>) -> Unit)? = null
     private var pendingDownload: Download? = null
     private var promptDialog: AlertDialog? = null
@@ -52,8 +55,8 @@ internal class GeckoSurface(
     private val originalSystemUi = activity.window.decorView.systemUiVisibility
 
     override val view: View get() = active.view
-    override val url get() = active.url
-    override val title get() = active.title
+    override val url get() = primary.url
+    override val title get() = primary.title
     override val canGoBack get() = fullScreen || documents.size > 1 || active.canGoBack
     override val canGoForward get() = active.canGoForward
     override var blockingEnabled = true
@@ -86,6 +89,8 @@ internal class GeckoSurface(
         var port: WebExtension.Port? = null
         var zoom = 100
         var reader: Pair<Int, (String?) -> Unit>? = null
+        var popupRoot: LinearLayout? = null
+        var origin: TextView? = null
     }
 
     private fun createDocument(): Document {
@@ -94,9 +99,38 @@ internal class GeckoSurface(
     }
 
     private fun attach(document: Document) {
-        documents.lastOrNull()?.let {
-            it.view.visibility = View.INVISIBLE
+        val underlying = documents.lastOrNull()
+        underlying?.let {
+            (it.popupRoot ?: it.view).visibility = View.INVISIBLE
             it.session.setActive(false)
+        }
+        if (underlying != null) {
+            val popup = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(BrowserChrome.surface)
+            }
+            val origin = TextView(activity).apply {
+                text = "Ventana del sitio"
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), 0, 0, 0)
+                setTextColor(BrowserChrome.text)
+                maxLines = 1
+            }
+            document.origin = origin
+            popup.addView(LinearLayout(activity).apply {
+                addView(origin, LinearLayout.LayoutParams(0, -1, 1f))
+                addView(TextView(activity).apply {
+                    text = "×"
+                    textSize = 25f
+                    gravity = Gravity.CENTER
+                    contentDescription = "Cerrar ventana del sitio"
+                    setTextColor(BrowserChrome.accent)
+                    isFocusable = true
+                    setOnClickListener { closePopup() }
+                }, LinearLayout.LayoutParams(dp(48), -1))
+            }, LinearLayout.LayoutParams(-1, dp(48)))
+            popup.addView(document.view, LinearLayout.LayoutParams(-1, 0, 1f))
+            document.popupRoot = popup
         }
         documents.add(document)
         document.session.navigationDelegate = navigation(document)
@@ -111,7 +145,7 @@ internal class GeckoSurface(
         }
         document.session.settings.useTrackingProtection = blockingEnabled
         document.view.setSession(document.session)
-        container.addView(document.view, FrameLayout.LayoutParams(-1, -1))
+        container.addView(document.popupRoot ?: document.view, FrameLayout.LayoutParams(-1, -1))
         toolsExtension?.let { connectTools(document, it) }
     }
 
@@ -125,7 +159,10 @@ internal class GeckoSurface(
                 document.port = null
             }
             document.url = url
-            if (document === active && url != null) listener.onUrl(url)
+            document.origin?.text = url?.let(Uri::parse)?.let {
+                if (it.host == null) null else "${it.scheme}://${it.host}"
+            } ?: "Ventana del sitio"
+            if (document === primary && url != null) listener.onUrl(url)
         }
 
         override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
@@ -165,7 +202,7 @@ internal class GeckoSurface(
         override fun onPageStop(session: GeckoSession, success: Boolean) {
             if (document !== active) return
             listener.onProgress(100)
-            if (success) document.url?.let(listener::onPageFinished)
+            if (success && document === primary) document.url?.let(listener::onPageFinished)
         }
         override fun onSessionStateChange(session: GeckoSession, sessionState: GeckoSession.SessionState) {
             if (!privateMode) document.state = sessionState
@@ -175,7 +212,7 @@ internal class GeckoSurface(
     private fun content(document: Document) = object : GeckoSession.ContentDelegate {
         override fun onTitleChange(session: GeckoSession, title: String?) {
             document.title = title
-            if (document === active) listener.onTitle(title)
+            if (document === primary) listener.onTitle(title)
         }
         override fun onCloseRequest(session: GeckoSession) {
             if (document !== primary && document === active) closePopup()
@@ -209,7 +246,7 @@ internal class GeckoSurface(
                 result.complete(prompt.dismiss())
                 return result
             }
-            promptDialog?.dismiss()
+            promptDialog?.cancel()
             promptDialog = AlertDialog.Builder(activity)
                 .setTitle(active.url?.let { Uri.parse(it).host } ?: "Mensaje del sitio")
                 .setMessage(prompt.message)
@@ -264,7 +301,7 @@ internal class GeckoSurface(
             }
             val missing = requested.filter { activity.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
             if (missing.isEmpty()) callback.grant() else {
-                mediaPermission = callback
+                mediaPermission = missing to callback
                 activity.requestPermissions(missing.toTypedArray(), MEDIA_PERMISSION)
             }
         }
@@ -284,7 +321,7 @@ internal class GeckoSurface(
                 return
             }
             val devices = listOfNotNull(camera?.let { "cámara" }, microphone?.let { "micrófono" }).joinToString(" y ")
-            promptDialog?.dismiss()
+            promptDialog?.cancel()
             promptDialog = AlertDialog.Builder(activity)
                 .setTitle("Permiso del sitio")
                 .setMessage("¿Permitir que ${origin.host} use $devices?")
@@ -339,9 +376,8 @@ internal class GeckoSurface(
     private fun closePopup() {
         if (documents.size <= 1) return
         release(documents.removeAt(documents.lastIndex))
-        active.view.visibility = View.VISIBLE
+        (active.popupRoot ?: active.view).visibility = View.VISIBLE
         active.session.setActive(running)
-        active.url?.let(listener::onUrl)
     }
 
     private fun release(document: Document) {
@@ -350,7 +386,7 @@ internal class GeckoSurface(
         document.reader = null
         document.view.releaseSession()
         document.session.close()
-        container.removeView(document.view)
+        container.removeView(document.popupRoot ?: document.view)
     }
 
     override fun load(url: String) { whenReady { active.session.loadUri(url) } }
@@ -443,7 +479,7 @@ internal class GeckoSurface(
         pendingFile = null
         pendingDownload?.close()
         pendingDownload = null
-        mediaPermission?.reject()
+        mediaPermission?.second?.reject()
         mediaPermission = null
         documents.asReversed().forEach(::release)
         documents.clear()
@@ -476,9 +512,11 @@ internal class GeckoSurface(
         if (requestCode != MEDIA_PERMISSION) return false
         val result = mediaPermission
         mediaPermission = null
-        if (activity.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED ||
-            activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        ) result?.grant() else result?.reject()
+        if (result != null) {
+            val (requested, callback) = result
+            if (requested.all { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) callback.grant()
+            else callback.reject()
+        }
         return true
     }
 
@@ -523,6 +561,8 @@ internal class GeckoSurface(
         }
         fun close() { runCatching { stream.close() } }
     }
+
+    private fun dp(value: Int) = (value * activity.resources.displayMetrics.density).toInt()
 
     private companion object {
         const val STATE_KEY = "arion.gecko.session"

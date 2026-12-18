@@ -83,6 +83,11 @@ internal class BrowserHome(
         setPadding(dp(16), dp(12), dp(14), dp(12))
         isFocusable = true
         setOnClickListener { protection() }
+        addView(ImageView(context).apply {
+            setImageResource(R.drawable.arion_ic_shield_done_filled)
+            imageTintList = ColorStateList.valueOf(ACCENT)
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(21), dp(21)).apply { marginEnd = dp(12) })
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(text("Anuncios y rastreadores bloqueados", 14f, INK, medium = true))
