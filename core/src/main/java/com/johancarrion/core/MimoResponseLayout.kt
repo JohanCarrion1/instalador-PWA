@@ -9,6 +9,8 @@ class MimoResponseLayout(private val web: WebView) {
     private val script by lazy {
         val css = web.resources.openRawResource(R.raw.mimo_response_layout)
             .bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val scroll = web.resources.openRawResource(R.raw.mimo_scroll_guard)
+            .bufferedReader(Charsets.UTF_8).use { it.readText() }
         """
             (() => {
                 if (window !== top || location.origin !== "$ORIGIN") return;
@@ -23,6 +25,10 @@ class MimoResponseLayout(private val web: WebView) {
                     style.id = "mimo-android-layout";
                     style.textContent = ${JSONObject.quote(css)};
                     document.head.appendChild(style);
+                    if (!window.__mimoAndroidScrollGuard) {
+                        window.__mimoAndroidScrollGuard = true;
+                        (${scroll})();
+                    }
                 }
                 if (document.head) apply();
                 else document.addEventListener("DOMContentLoaded", apply, { once: true });

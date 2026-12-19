@@ -3,3 +3,14 @@
     word-break: normal !important;
     overflow-wrap: anywhere !important;
 }
+
+/* Keep off-screen response blocks out of the paint path while text streams. */
+#root .markdown-prose > :is(p, ul, ol, blockquote, pre, table) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 3em;
+}
+
+#root,
+#root [class*="overflow-y-"] {
+    scroll-behavior: auto !important;
+}
