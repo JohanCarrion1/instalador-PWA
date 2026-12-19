@@ -2,6 +2,7 @@ package com.johancarrion.core
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -17,20 +18,27 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
+import android.webkit.ServiceWorkerClient
+import android.webkit.ServiceWorkerController
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
+import androidx.webkit.WebViewCompat
+import java.io.ByteArrayInputStream
 
 /**
  * Navegador interno: un WebView con identidad de Chrome, ventanas emergentes dentro de la app
@@ -40,40 +48,92 @@ import androidx.webkit.WebViewFeature
 class WebHost(
     private val activity: Activity,
     private val container: FrameLayout,
-    private val listener: Listener
+    private val listener: Listener,
+    private val contentBlocker: ContentBlocker? = null,
+    private val profileName: String? = null
 ) {
     interface Listener {
         fun onUrl(url: String) {}
         fun onTitle(title: String?) {}
         fun onProgress(percent: Int) {}
+        fun onBlockedRequest() {}
         /** La página principal terminó de cargar. */
         fun onPageFinished(url: String) {}
-        /** Cada host que la página principal (o un popup) carga; sirve para exportar la sesión. */
-        fun onResourceHost(host: String) {}
     }
 
     val web: WebView = WebView(activity)
+    private val mimoResponseLayout = MimoResponseLayout(web)
 
     /** Banderas de las barras del sistema a restaurar al salir de pantalla completa. */
     var normalSystemUiFlags: Int = 0
 
-    private val popups = ArrayList<FrameLayout>()
+    @Volatile var blockingEnabled: Boolean = true
+
+    private var darkPages = false
+    private var blockPopups = true
+    private var thirdPartyCookies = true
+    private data class Popup(val frame: LinearLayout, val web: WebView)
+    private val popups = ArrayList<Popup>()
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var customView: View? = null
     private var customCallback: WebChromeClient.CustomViewCallback? = null
     private var pendingPermission: PermissionRequest? = null
+    private var permissionDialog: AlertDialog? = null
 
     init {
+        profileName?.let { WebViewCompat.setProfile(web, it) }
         configure(web)
         web.webViewClient = Client(popup = false)
         web.webChromeClient = MainChrome()
         container.addView(web, MATCH, MATCH)
+        if (contentBlocker != null) {
+            ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
+                override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? =
+                    blockedResponse(request)
+            })
+        }
     }
 
     // ---------- API pública ----------
 
     fun load(url: String) = web.loadUrl(url)
     fun reload() = web.reload()
+
+    fun setPageOptions(darkPages: Boolean, blockPopups: Boolean, thirdPartyCookies: Boolean) {
+        this.darkPages = darkPages
+        this.blockPopups = blockPopups
+        this.thirdPartyCookies = thirdPartyCookies
+        applyPageOptions(web)
+        popups.forEach { applyPageOptions(it.web) }
+    }
+
+    private fun applyPageOptions(view: WebView) {
+        view.settings.javaScriptCanOpenWindowsAutomatically = !blockPopups
+        cookies(view).setAcceptThirdPartyCookies(view, thirdPartyCookies)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(view.settings, darkPages)
+        }
+    }
+
+    private val mobileUserAgent by lazy { web.settings.userAgentString }
+
+    fun setDesktopSite(enabled: Boolean) {
+        val agent = if (enabled) {
+            mobileUserAgent.replace(Regex("\\(Linux; Android [^)]*\\)"), "(X11; Linux x86_64)")
+                .replace(" Mobile Safari/", " Safari/")
+        } else mobileUserAgent
+        if (web.settings.userAgentString != agent) web.settings.userAgentString = agent
+        web.settings.loadWithOverviewMode = enabled
+        setUserAgentMetadata(web, agent, mobile = !enabled)
+    }
+
+    private fun cookies(view: WebView = web) =
+        if (profileName == null) CookieManager.getInstance() else WebViewCompat.getProfile(view).cookieManager
+
+    fun deleteOrigin(origin: String) {
+        val storage = if (profileName == null) WebStorage.getInstance() else WebViewCompat.getProfile(web).webStorage
+        storage.deleteOrigin(origin)
+    }
 
     /** true si consumió el "atrás" (pantalla completa, popup o historial). */
     fun goBack(): Boolean {
@@ -82,7 +142,7 @@ class WebHost(
             return true
         }
         popups.lastOrNull()?.let {
-            val p = popupOf(it)
+            val p = it.web
             if (p.canGoBack()) p.goBack() else closePopup(p)
             return true
         }
@@ -94,14 +154,20 @@ class WebHost(
     }
 
     fun onPause() {
-        CookieManager.getInstance().flush()
+        cookies().flush()
         web.onPause()
     }
 
     fun onResume() = web.onResume()
 
     fun destroy() {
-        popups.toList().forEach { closePopup(popupOf(it)) }
+        permissionDialog?.dismiss()
+        permissionDialog = null
+        pendingPermission?.deny()
+        pendingPermission = null
+        exitFullscreen()
+        if (contentBlocker != null) ServiceWorkerController.getInstance().setServiceWorkerClient(null)
+        popups.toList().forEach { closePopup(it.web) }
         container.removeView(web)
         web.destroy()
     }
@@ -124,6 +190,19 @@ class WebHost(
 
     // ---------- configuración del WebView ----------
 
+    private fun setUserAgentMetadata(view: WebView, ua: String, mobile: Boolean) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
+        val major = Regex("Chrome/(\\d+)").find(ua)?.groupValues?.get(1) ?: "126"
+        fun brand(name: String, version: String) = UserAgentMetadata.BrandVersion.Builder()
+            .setBrand(name).setMajorVersion(version).setFullVersion("$version.0.0.0").build()
+        val hints = UserAgentMetadata.Builder()
+            .setBrandVersionList(listOf(brand("Chromium", major), brand("Google Chrome", major), brand("Not.A/Brand", "24")))
+            .setMobile(mobile)
+            .setPlatform(if (mobile) "Android" else "Linux")
+            .build()
+        WebSettingsCompat.setUserAgentMetadata(view.settings, hints)
+    }
+
     private fun configure(w: WebView) {
         val s = w.settings
         s.javaScriptEnabled = true
@@ -133,7 +212,6 @@ class WebHost(
         s.allowFileAccess = false
         s.allowContentAccess = false
         s.setSupportMultipleWindows(true)
-        s.javaScriptCanOpenWindowsAutomatically = true
         s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         s.setSupportZoom(true)
         s.builtInZoomControls = true
@@ -143,28 +221,30 @@ class WebHost(
         // para que Google, Xiaomi, etc. no traten la app como un WebView incrustado.
         val ua = s.userAgentString.replace("; wv", "").replace(" Version/4.0", "")
         s.userAgentString = ua
-        val major = Regex("Chrome/(\\d+)").find(ua)?.groupValues?.get(1) ?: "126"
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
-            fun brand(name: String, v: String) = UserAgentMetadata.BrandVersion.Builder()
-                .setBrand(name).setMajorVersion(v).setFullVersion("$v.0.0.0").build()
-            val metadata = UserAgentMetadata.Builder()
-                .setBrandVersionList(listOf(brand("Chromium", major), brand("Google Chrome", major), brand("Not.A/Brand", "24")))
-                .setMobile(true)
-                .build()
-            WebSettingsCompat.setUserAgentMetadata(s, metadata)
-        }
+        setUserAgentMetadata(w, ua, mobile = true)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
             WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s, emptySet())
         }
 
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
+        cookies(w).setAcceptCookie(true)
+        applyPageOptions(w)
         w.setDownloadListener { url, userAgent, contentDisposition, mime, _ -> download(url, userAgent, contentDisposition, mime) }
     }
 
     // ---------- navegación ----------
 
-    private inner class Client(private val popup: Boolean) : WebViewClient() {
+    private fun blockedResponse(request: WebResourceRequest): WebResourceResponse? {
+        if (!blockingEnabled || request.isForMainFrame || request.url.scheme !in setOf("https", "http")) return null
+        val host = request.url.host ?: return null
+        if (contentBlocker?.blocks(host) != true) return null
+        listener.onBlockedRequest()
+        return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+    }
+
+    private inner class Client(private val popup: Boolean, private val originLabel: TextView? = null) : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+            blockedResponse(request)
+
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val u = request.url
             return when (u.scheme) {
@@ -190,12 +270,16 @@ class WebHost(
         }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-            if (!popup && url != null) listener.onUrl(url)
+            if (url == null) return
+            if (!popup) listener.onUrl(url)
+            else showPopupOrigin(url)
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
-            CookieManager.getInstance().flush()
+            cookies().flush()
+            if (popup && url != null) showPopupOrigin(url)
             if (!popup) {
+                mimoResponseLayout.apply(url)
                 if (url != null) {
                     listener.onUrl(url)
                     listener.onPageFinished(url)
@@ -205,11 +289,18 @@ class WebHost(
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-            if (!popup && url != null) listener.onUrl(url) // cambios de ruta en SPAs (#/ruta)
+            if (!popup && url != null) {
+                mimoResponseLayout.apply(url)
+                listener.onUrl(url)
+            }
         }
 
-        override fun onLoadResource(view: WebView, url: String?) {
-            Uri.parse(url ?: return).host?.let(listener::onResourceHost)
+        private fun showPopupOrigin(url: String) {
+            val uri = Uri.parse(url)
+            originLabel?.text = uri.host?.let { host ->
+                val port = if (uri.port == -1) "" else ":${uri.port}"
+                "${uri.scheme}://$host$port"
+            } ?: "Ventana del sitio"
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -231,29 +322,44 @@ class WebHost(
         override fun onReceivedTitle(view: WebView, title: String?) = listener.onTitle(title)
 
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            if (blockPopups && !isUserGesture) return false
             val popup = WebView(activity)
+            profileName?.let { WebViewCompat.setProfile(popup, it) }
             configure(popup)
-            popup.webViewClient = Client(popup = true)
+            val origin = TextView(activity).apply {
+                text = "Ventana del sitio"
+                setTextColor(Color.WHITE)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), 0, dp(8), 0)
+            }
+            popup.webViewClient = Client(popup = true, originLabel = origin)
             popup.webChromeClient = object : WebChromeClient() {
                 override fun onCloseWindow(window: WebView) = closePopup(window)
             }
 
-            val frame = FrameLayout(activity).apply { setBackgroundColor(Color.WHITE) }
-            frame.addView(popup, MATCH, MATCH)
-            val close = TextView(activity).apply {
-                text = "✕"
-                textSize = 18f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                setBackgroundColor(0xCC000000.toInt())
-                setOnClickListener { closePopup(popup) }
+            val frame = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Color.WHITE)
+                addView(LinearLayout(activity).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setBackgroundColor(0xFF202440.toInt())
+                    addView(origin, LinearLayout.LayoutParams(0, MATCH, 1f))
+                    addView(TextView(activity).apply {
+                        text = "✕"
+                        textSize = 18f
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                        contentDescription = "Cerrar ventana del sitio"
+                        isFocusable = true
+                        setOnClickListener { closePopup(popup) }
+                    }, LinearLayout.LayoutParams(dp(48), MATCH))
+                }, LinearLayout.LayoutParams(MATCH, dp(48)))
+                addView(popup, LinearLayout.LayoutParams(MATCH, 0, 1f))
             }
-            frame.addView(close, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP or Gravity.END).apply {
-                topMargin = dp(8)
-                marginEnd = dp(8)
-            })
             container.addView(frame, MATCH, MATCH)
-            popups.add(frame)
+            popups.add(Popup(frame, popup))
 
             val transport = resultMsg.obj as WebView.WebViewTransport
             transport.webView = popup
@@ -275,21 +381,36 @@ class WebHost(
         }
 
         override fun onPermissionRequest(request: PermissionRequest) {
-            val allowed = allowedResources(request)
-            if (allowed.isEmpty()) {
+            val resources = allowedResources(request)
+            val origin = request.origin
+            if (resources.isEmpty() || origin.scheme != "https" || origin.host.isNullOrBlank() ||
+                pendingPermission != null || activity.isFinishing
+            ) {
                 request.deny()
                 return
             }
-            val missing = allowed.flatMap { androidPermissions(it) }.filter {
-                activity.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
-            }.distinct()
-            if (missing.isEmpty()) {
-                request.grant(allowed.toTypedArray())
-            } else {
-                pendingPermission?.deny()
-                pendingPermission = request
-                activity.requestPermissions(missing.toTypedArray(), REQ_PERMISSION)
-            }
+            val port = if (origin.port == -1) "" else ":${origin.port}"
+            val names = resources.map {
+                if (it == PermissionRequest.RESOURCE_VIDEO_CAPTURE) "la cámara" else "el micrófono"
+            }.joinToString(" y ")
+            pendingPermission = request
+            permissionDialog = AlertDialog.Builder(activity)
+                .setTitle("Permiso del sitio")
+                .setMessage("¿Permitir que https://${origin.host}$port use $names?")
+                .setPositiveButton("Permitir esta vez") { _, _ ->
+                    if (pendingPermission === request) grantSitePermission(request, resources)
+                }
+                .setNegativeButton("Bloquear") { _, _ -> denySitePermission(request) }
+                .setOnCancelListener { denySitePermission(request) }
+                .create()
+            permissionDialog?.setOnDismissListener { permissionDialog = null }
+            permissionDialog?.show()
+        }
+
+        override fun onPermissionRequestCanceled(request: PermissionRequest) {
+            if (pendingPermission !== request) return
+            pendingPermission = null
+            permissionDialog?.dismiss()
         }
 
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {
@@ -324,19 +445,33 @@ class WebHost(
 
     // ---------- popups ----------
 
-    private fun popupOf(frame: FrameLayout): WebView = frame.getChildAt(0) as WebView
-
     private fun closePopup(w: WebView) {
-        val frame = popups.firstOrNull { popupOf(it) === w } ?: return
-        popups.remove(frame)
-        container.removeView(frame)
-        frame.removeAllViews()
+        val popup = popups.firstOrNull { it.web === w } ?: return
+        popups.remove(popup)
+        container.removeView(popup.frame)
+        popup.frame.removeAllViews()
         w.stopLoading()
         w.destroy()
-        CookieManager.getInstance().flush()
+        cookies().flush()
     }
 
     // ---------- permisos de cámara / micrófono ----------
+
+    private fun denySitePermission(request: PermissionRequest) {
+        if (pendingPermission !== request) return
+        pendingPermission = null
+        request.deny()
+    }
+
+    private fun grantSitePermission(request: PermissionRequest, resources: List<String>) {
+        val missing = resources.filterNot(::hasPermission).flatMap(::androidPermissions).distinct()
+        if (missing.isEmpty()) {
+            pendingPermission = null
+            request.grant(resources.toTypedArray())
+        } else {
+            activity.requestPermissions(missing.toTypedArray(), REQ_PERMISSION)
+        }
+    }
 
     private fun allowedResources(r: PermissionRequest): List<String> =
         r.resources.filter { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE || it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }
@@ -364,7 +499,7 @@ class WebHost(
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
             if (userAgent != null) req.addRequestHeader("User-Agent", userAgent)
-            CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
+            cookies().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
             (activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
             Toast.makeText(activity, "Descargando $name", Toast.LENGTH_SHORT).show()
         } catch (_: Exception) {

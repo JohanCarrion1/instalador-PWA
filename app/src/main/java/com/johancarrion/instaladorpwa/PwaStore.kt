@@ -11,6 +11,18 @@ data class SavedPwa(val id: String, val name: String, val url: String, val color
 class PwaStore(private val ctx: Context) {
     private val prefs = ctx.getSharedPreferences("pwas", Context.MODE_PRIVATE)
 
+    data class LinkedApp(val name: String, val color: Int, val blockAds: Boolean)
+
+    fun saveLinked(url: String, name: String, color: Int, blockAds: Boolean) {
+        val record = JSONObject().put("name", name).put("color", color).put("blockAds", blockAds)
+        prefs.edit().putString("linked:$url", record.toString()).apply()
+    }
+
+    fun linked(url: String): LinkedApp? {
+        val record = prefs.getString("linked:$url", null)?.let(::JSONObject) ?: return null
+        return LinkedApp(record.getString("name"), record.getInt("color"), record.optBoolean("blockAds"))
+    }
+
     fun all(): List<SavedPwa> {
         val arr = JSONArray(prefs.getString(KEY, "[]"))
         return (0 until arr.length()).map {
