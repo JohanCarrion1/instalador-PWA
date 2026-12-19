@@ -86,7 +86,7 @@ class PwaActivity : Activity(), WebHost.Listener {
         PopupMenu(this, anchor).apply {
             menu.add("Abrir en Arion").setOnMenuItemClickListener {
                 val current = host.url?.takeIf { isWebUrl(Uri.parse(it)) } ?: startUrl
-                startActivity(ArionLinks.browser(current))
+                startActivity(ArionLinks.browser(current, packageName))
                 true
             }
             menu.add("Recargar").setOnMenuItemClickListener { host.reload(); true }

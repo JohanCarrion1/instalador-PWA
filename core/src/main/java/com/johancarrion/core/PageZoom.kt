@@ -22,10 +22,9 @@ class PageZoom(private val web: WebView) {
         const val CONFIG_KEY = "pageZoom"
         const val EXTRA = "com.johancarrion.instaladorpwa.PAGE_ZOOM"
         const val METHOD_LEVEL = "level"
-        private val PROVIDER = Uri.parse("content://com.johancarrion.instaladorpwa.site-zoom")
-
-        fun installedLevel(context: Context, startUrl: String): Int? = try {
-            context.contentResolver.call(PROVIDER, METHOD_LEVEL, startUrl, null)
+        fun installedLevel(context: Context, startUrl: String, installerPackage: String): Int? = try {
+            val provider = Uri.parse("content://$installerPackage.site-zoom")
+            context.contentResolver.call(provider, METHOD_LEVEL, startUrl, null)
                 ?.getInt(CONFIG_KEY, DEFAULT)?.let(::limit)
         } catch (_: IllegalArgumentException) {
             null

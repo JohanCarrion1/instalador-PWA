@@ -25,15 +25,17 @@ class PwaActivity : Activity(), WebHost.Listener {
     private lateinit var pageZoom: PageZoom
     private var inheritedZoom = PageZoom.DEFAULT
     private lateinit var startUrl: String
+    private lateinit var installerPackage: String
     private var barColor = Color.BLACK
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val cfg = JSONObject(assets.open("pwa.json").bufferedReader().use { it.readText() })
         startUrl = cfg.getString("url")
+        installerPackage = ArionLinks.installerPackage(cfg.optString(ArionLinks.CONFIG_PACKAGE))
         if (cfg.optBoolean("shareSession")) {
             try {
-                startActivity(ArionLinks.webApp(startUrl))
+                startActivity(ArionLinks.webApp(startUrl, installerPackage))
                 finish()
                 return
             } catch (_: ActivityNotFoundException) {
@@ -128,7 +130,7 @@ class PwaActivity : Activity(), WebHost.Listener {
 
     private fun syncZoom(url: String) {
         if (PageZoom.siteHost(url) != PageZoom.siteHost(startUrl)) return
-        val percent = PageZoom.installedLevel(this, startUrl) ?: inheritedZoom
+        val percent = PageZoom.installedLevel(this, startUrl, installerPackage) ?: inheritedZoom
         pageZoom.apply(url, percent)
     }
 

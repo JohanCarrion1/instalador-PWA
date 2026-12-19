@@ -16,11 +16,11 @@ android {
     compileSdkVersion("android-37.2")
 
     defaultConfig {
-        applicationId = "com.johancarrion.instaladorpwa"
+        applicationId = "com.johancarrion.arion"
         minSdk = 26
         targetSdk = 34
         versionCode = providers.gradleProperty("arionVersionCode").map { it.toInt() }.getOrElse(2)
-        versionName = "1.4"
+        versionName = "1.4.1"
         if (providers.gradleProperty("arionArm64").orNull == "true") {
             ndk.abiFilters.add("arm64-v8a")
         }
@@ -31,6 +31,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+        }
         release {
             isMinifyEnabled = false
         }

@@ -12,6 +12,8 @@
     <queries>
         <package android:name="com.johancarrion.instaladorpwa" />
         <provider android:authorities="com.johancarrion.instaladorpwa.site-zoom" />
+        <package android:name="com.johancarrion.arion" />
+        <package android:name="com.johancarrion.arion.debug" />
     </queries>
 
     <application

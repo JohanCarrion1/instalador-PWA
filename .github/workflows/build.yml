@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       sign_update:
-        description: Firmar el APK con la clave original de Arion
+        description: Firmar el APK con la clave de Arion estable
         type: boolean
         default: false
 
@@ -133,12 +133,12 @@ jobs:
             unzip -t "$apk" assets/pwa-template.apk assets/page-tools/manifest.json assets/page-tools/page.js lib/arm64-v8a/libxul.so
           done
           "$BT/apksigner" verify --print-certs "$DEBUG"
-          cp "$DEBUG" "$RUNNER_TEMP/Arion-arm64.apk"
+          cp "$DEBUG" "$RUNNER_TEMP/Arion-pruebas-arm64.apk"
 
       - name: Subir el APK ARM64 directo
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ runner.temp }}/Arion-arm64.apk
+          path: ${{ runner.temp }}/Arion-pruebas-arm64.apk
           archive: false
           if-no-files-found: error
 
@@ -156,19 +156,38 @@ jobs:
           github.ref == 'refs/heads/instalador-android' &&
           (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.sign_update))
         env:
+          ARION_KEYSTORE_BASE64: ${{ secrets.ARION_STABLE_KEYSTORE_BASE64 }}
+          ARION_KEYSTORE_PASSWORD: ${{ secrets.ARION_STABLE_KEYSTORE_PASSWORD }}
+          ARION_KEY_ALIAS: arion
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          if [[ -z "$ARION_KEYSTORE_BASE64" && "$GITHUB_EVENT_NAME" == push ]]; then
+            echo "La firma de Arion estable se habilita con ARION_STABLE_KEYSTORE_BASE64 y ARION_STABLE_KEYSTORE_PASSWORD."
+            exit 0
+          fi
+          export ARION_CERT_SHA256=$(cat tools/arion-stable.sha256)
+          bash tools/sign_arion_update.sh "$BT/apksigner" \
+            "$RUNNER_TEMP/Arion-universal-unsigned.apk" app/build/signed/Arion.apk
+          bash tools/sign_arion_update.sh "$BT/apksigner" \
+            app/build/outputs/apk/release/app-release-unsigned.apk app/build/signed/Arion-arm64.apk
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Firmar y verificar la actualización de ChatGPT Web
+        id: chatgpt_signature
+        if: >-
+          github.ref == 'refs/heads/instalador-android' &&
+          (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.sign_update))
+        env:
           ARION_KEYSTORE_BASE64: ${{ secrets.ARION_KEYSTORE_BASE64 }}
           ARION_KEYSTORE_PASSWORD: ${{ secrets.ARION_KEYSTORE_PASSWORD }}
           ARION_KEY_ALIAS: ${{ secrets.ARION_KEY_ALIAS }}
           ARION_KEY_PASSWORD: ${{ secrets.ARION_KEY_PASSWORD }}
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          if [[ -z "$ARION_KEYSTORE_BASE64" && "$GITHUB_EVENT_NAME" == push ]]; then
-            echo "La firma en Actions se habilita con los secretos de Arion."
+          if [[ -z "$ARION_KEYSTORE_BASE64" ]]; then
             exit 0
           fi
           export ARION_CERT_SHA256=$(cat tools/arion-release.sha256)
-          bash tools/sign_arion_update.sh "$BT/apksigner" \
-            "$RUNNER_TEMP/Arion-universal-unsigned.apk" app/build/signed/Arion.apk
           bash tools/sign_arion_update.sh "$BT/apksigner" \
             chatgpt/build/outputs/apk/release/chatgpt-release-unsigned.apk chatgpt/build/signed/ChatGPT-Web.apk
           echo "signed=true" >> "$GITHUB_OUTPUT"
@@ -181,13 +200,54 @@ jobs:
           archive: false
           if-no-files-found: error
 
-      - name: Subir actualización firmada de ChatGPT Web
+      - name: Subir actualización firmada de Arion ARM64
         if: steps.arion_signature.outputs.signed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          path: app/build/signed/Arion-arm64.apk
+          archive: false
+          if-no-files-found: error
+
+      - name: Subir actualización firmada de ChatGPT Web
+        if: steps.chatgpt_signature.outputs.signed == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ChatGPT-Web-actualizacion
           path: chatgpt/build/signed/ChatGPT-Web.apk
           if-no-files-found: error
+
+      - name: Preparar APK para probar la actualización en Android
+        if: github.event_name == 'pull_request'
+        run: |
+          gradle :app:assembleRelease "-ParionVersionCode=$((GITHUB_RUN_NUMBER + 1))" --no-daemon --stacktrace
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          KEY="$RUNNER_TEMP/arion-emulator-test.p12"
+          keytool -genkeypair -alias test -keyalg RSA -keysize 2048 -validity 2 \
+            -dname "CN=Arion CI" -storetype PKCS12 -keystore "$KEY" -storepass android
+          "$BT/apksigner" sign --ks "$KEY" --ks-pass pass:android \
+            --out "$RUNNER_TEMP/Arion-antes.apk" app/build/outputs/apk/release/app-release-unsigned.apk
+          "$BT/apksigner" sign --ks "$KEY" --ks-pass pass:android \
+            --out "$RUNNER_TEMP/Arion-despues.apk" "$RUNNER_TEMP/Arion-universal-unsigned.apk"
+
+      - name: Habilitar KVM para el emulador
+        if: github.event_name == 'pull_request'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Probar instalación y actualización de Arion en Android
+        if: github.event_name == 'pull_request'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          script: |
+            adb install "$RUNNER_TEMP/Arion-antes.apk" | grep -x Success
+            adb install -r "$RUNNER_TEMP/Arion-despues.apk" | grep -x Success
+            adb shell dumpsys package com.johancarrion.arion | grep -E "versionCode=$((GITHUB_RUN_NUMBER + 2)) "
+            adb shell am start -W -n com.johancarrion.arion/com.johancarrion.instaladorpwa.BrowserActivity | grep -F "Status: ok"
 
   publicar-arm64:
     if: github.event_name == 'push' && github.ref_type == 'tag'
@@ -198,7 +258,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: Arion-arm64.apk
+          name: Arion-pruebas-arm64.apk
           path: dist
 
       - name: Publicar el APK directo en GitHub Releases
@@ -206,15 +266,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          APK=dist/Arion-arm64.apk
+          APK=dist/Arion-pruebas-arm64.apk
           if gh release view "$GITHUB_REF_NAME" --json isDraft,assets \
-            --jq '. as $release | (.isDraft | not) and any($release.assets[]; .name == "Arion-arm64.apk")' \
+            --jq '. as $release | (.isDraft | not) and any($release.assets[]; .name == "Arion-pruebas-arm64.apk")' \
             | grep -qx true; then
             echo "El APK de esta etiqueta ya está publicado."
             exit 0
           fi
           printf '%s\n' \
-            'APK de prueba para Android ARM64. Descarga el archivo Arion-arm64.apk y ábrelo para instalar.' \
+            'APK de prueba para Android ARM64. Descarga el archivo Arion-pruebas-arm64.apk y ábrelo para instalar.' \
             '' \
             "[Compilación y verificación del APK]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)" \
             '' \

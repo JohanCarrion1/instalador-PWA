@@ -32,9 +32,9 @@ El APK **ChatGPT Web** abre `https://chatgpt.com/` en una vista con zoom del **8
 
 ## APK y compilación
 
-Las versiones de prueba etiquetadas como `arion-v*-arm64-pruebas` publican `Arion-arm64.apk` en [GitHub Releases](https://github.com/JohanCarrion1/instalador-PWA/releases) para instalarlo directamente.
+Las versiones de prueba etiquetadas como `arion-v*-arm64-pruebas` publican `Arion-pruebas-arm64.apk` en [GitHub Releases](https://github.com/JohanCarrion1/instalador-PWA/releases).
 
-[GitHub Actions](https://github.com/JohanCarrion1/instalador-PWA/actions/workflows/build.yml) publica `Arion-arm64` para teléfonos Android con procesador ARM de 64 bits y `Arion-pruebas` para todas las arquitecturas que admite Arion. La clave de esa compilación de pruebas se genera en el runner y puede variar entre ejecuciones.
+[GitHub Actions](https://github.com/JohanCarrion1/instalador-PWA/actions/workflows/build.yml) separa **Arion Pruebas** (`com.johancarrion.arion.debug`) de **Arion** (`com.johancarrion.arion`). La clave de pruebas se genera en el runner y puede variar entre ejecuciones.
 
 La misma ejecución publica el artefacto `MiMo-Studio-prueba`, que abre la web oficial de MiMo Studio con un zoom inicial del 90 %. Tanto las apps independientes como los accesos directos aplican el [ajuste de salto de línea de MiMo Studio Web 1.6](https://github.com/JohanCarrion1/xiomi-mimo/blob/eb2b8557a8a46454e3ed296d120ad0294ba664e9/android/res/raw/response_layout.css) a las respuestas del chat. La edición **MiMo Studio Arion** tiene su propio paquete (`pwa.com.xiaomimimo.aistudio.arion`) y se puede instalar junto a las ediciones anteriores. Conserva esta firma para sus siguientes actualizaciones.
 
@@ -44,10 +44,12 @@ Las apps usan Android WebView. La compatibilidad con notificaciones push, cámar
 
 ## Firma de las actualizaciones de Arion
 
-Android exige que cada actualización conserve el certificado del APK instalado. El certificado de esta serie de versiones está fijado en [`tools/arion-release.sha256`](tools/arion-release.sha256). Puedes comprobar cualquier APK con `apksigner verify --print-certs Arion.apk`.
+Desde la versión 1.4.1, Arion estable se instala junto a la edición anterior (`com.johancarrion.instaladorpwa`). Android conserva los datos de la edición anterior en su propio espacio. Cada edición firma sus propias apps web y las enlaza con el navegador que las generó.
 
-En los secretos de **Settings → Secrets and variables → Actions**, añade el almacén `arion-release.jks` codificado en Base64 como `ARION_KEYSTORE_BASE64`, su contraseña como `ARION_KEYSTORE_PASSWORD` y el alias `arion` como `ARION_KEY_ALIAS`. Si la contraseña de la clave es distinta de la del almacén, añade `ARION_KEY_PASSWORD`.
+Android exige que las actualizaciones conserven el paquete y el certificado del APK instalado. El certificado de Arion estable está fijado en [`tools/arion-stable.sha256`](tools/arion-stable.sha256). Puedes comprobar el APK con `apksigner verify --print-certs Arion.apk`.
 
-Con estos valores, un push a `instalador-android` genera el artefacto `Arion-actualizacion` con un código de versión creciente. Actions verifica la huella del APK firmado antes de publicarlo. Guarda el almacén y la contraseña en un lugar privado para conservar la compatibilidad de las siguientes versiones.
+En **Settings → Secrets and variables → Actions**, añade el almacén PKCS#12 de Arion estable codificado en Base64 como `ARION_STABLE_KEYSTORE_BASE64` y su contraseña como `ARION_STABLE_KEYSTORE_PASSWORD`. La clave usa el alias `arion` y la misma contraseña que el almacén.
+
+Con esos secretos, un push a `instalador-android` genera los APK firmados `Arion-arm64.apk` para ARM64 y `Arion.apk` universal, ambos con el mismo código de versión creciente. Actions verifica la huella antes de publicar cada archivo directo.
 
 Los iconos de menú, marcadores, búsqueda y protección proceden de [los recursos Android de Brave Core](https://github.com/brave/brave-core/tree/v1.101.67/android/java/brave-res/drawable), bajo MPL-2.0.

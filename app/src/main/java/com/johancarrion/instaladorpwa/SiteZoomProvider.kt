@@ -19,7 +19,7 @@ class SiteZoomProvider : ContentProvider() {
         val url = arg ?: return null
         if (PageZoom.siteHost(url) == null) return null
         val app = callingPackage ?: return null
-        if (app != StandaloneApk.packageName(url)) return null
+        if (app != StandaloneApk.packageName(ctx.packageName, url)) return null
         val certificate = runCatching { StandaloneApk.signingCertificate() }.getOrNull() ?: return null
         if (!signedByInstaller(ctx.packageManager, app, certificate)) return null
         return SiteZoom(ctx).savedLevel(url)?.let { level ->

@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import com.johancarrion.apkkit.ApkBuilder
 import com.johancarrion.apkkit.AppSpec
 import com.johancarrion.apkkit.SignerKey
+import com.johancarrion.core.ArionLinks
 import com.johancarrion.core.PageZoom
 import org.json.JSONArray
 import org.json.JSONObject
@@ -49,23 +50,25 @@ internal object StandaloneApk {
                 .put("theme", String.format(Locale.ROOT, "#%06x", info.themeColor and 0xffffff))
                 .put("blockAds", blockAds)
                 .put("shareSession", shareSession)
+                .put(ArionLinks.CONFIG_PACKAGE, context.packageName)
                 .put(PageZoom.CONFIG_KEY, PageZoom.limit(zoom))
                 .put("filterRules", JSONArray(rules.toList()))
             val icon = ByteArrayOutputStream().use {
                 check(info.icon.compress(Bitmap.CompressFormat.PNG, 100, it))
                 it.toByteArray()
             }
-            ApkBuilder.build(template, output, AppSpec(packageName(info.startUrl), name, config.toString(), icon), signingKey())
+            val spec = AppSpec(packageName(context.packageName, info.startUrl), name, config.toString(), icon)
+            ApkBuilder.build(template, output, spec, signingKey())
             return output
         } finally {
             template.delete()
         }
     }
 
-    fun packageName(url: String): String {
+    fun packageName(installerPackage: String, url: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(url.toByteArray(Charsets.UTF_8))
         val id = digest.take(12).joinToString("") { "%02x".format(it.toInt() and 255) }
-        return "pwa.instalador.site$id"
+        return "pwa.$installerPackage.site$id"
     }
 
     @Synchronized
