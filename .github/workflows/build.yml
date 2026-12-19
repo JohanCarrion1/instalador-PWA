@@ -88,6 +88,10 @@ jobs:
           gradle :app:assembleDebug :app:assembleRelease
           "-ParionVersionCode=$((GITHUB_RUN_NUMBER + 2))" --no-daemon --stacktrace
 
+      - name: Conservar APK universal para firma
+        if: github.ref_type != 'tag'
+        run: cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/Arion-universal-unsigned.apk"
+
       - name: Subir APK de Arion para firma local
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
@@ -115,25 +119,99 @@ jobs:
 
       - name: Compilar APK para teléfonos ARM64
         run: >
-          gradle :app:assembleDebug -ParionArm64=true
+          gradle :app:assembleDebug :app:assembleRelease -ParionArm64=true
           "-ParionVersionCode=$((GITHUB_RUN_NUMBER + 2))" --no-daemon --stacktrace
 
       - name: Verificar APK ARM64
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          APK=app/build/outputs/apk/debug/app-debug.apk
-          ABIS=$(unzip -Z1 "$APK" | awk -F/ '/^lib\/[^/]+\/[^/]+\.so$/ { print $2 }' | sort -u)
-          test "$ABIS" = "arm64-v8a"
-          "$BT/apksigner" verify --print-certs "$APK"
-          unzip -t "$APK" assets/pwa-template.apk assets/page-tools/manifest.json lib/arm64-v8a/libxul.so
-          cp "$APK" "$RUNNER_TEMP/Arion-arm64.apk"
+          DEBUG=app/build/outputs/apk/debug/app-debug.apk
+          RELEASE=app/build/outputs/apk/release/app-release-unsigned.apk
+          for apk in "$DEBUG" "$RELEASE"; do
+            ABIS=$(unzip -Z1 "$apk" | awk -F/ '/^lib\/[^/]+\/[^/]+\.so$/ { print $2 }' | sort -u)
+            test "$ABIS" = "arm64-v8a"
+            unzip -t "$apk" assets/pwa-template.apk assets/page-tools/manifest.json assets/page-tools/page.js lib/arm64-v8a/libxul.so
+          done
+          "$BT/apksigner" verify --print-certs "$DEBUG"
+          cp "$DEBUG" "$RUNNER_TEMP/Arion-arm64.apk"
 
-      - name: Subir APK ARM64
+      - name: Subir el APK ARM64 directo
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/Arion-arm64.apk
+          archive: false
+          if-no-files-found: error
+
+      - name: Preparar la transferencia para firmar este APK
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir -p "$RUNNER_TEMP/arion-signing"
+          cd "$RUNNER_TEMP/arion-signing"
+          sha256sum "$GITHUB_WORKSPACE/app/build/outputs/apk/release/app-release-unsigned.apk" | cut -d ' ' -f 1 > sha256
+          split -b 26M -d "$GITHUB_WORKSPACE/app/build/outputs/apk/release/app-release-unsigned.apk" arion-arm64.part-
+          test ! -e arion-arm64.part-06
+
+      - name: Subir huella del APK para firma local
+        if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: Arion-arm64
-          path: ${{ runner.temp }}/Arion-arm64.apk
+          name: Arion-arm64-firma-huella
+          path: ${{ runner.temp }}/arion-signing/sha256
           if-no-files-found: error
+
+      - name: Subir parte 00 para la firma local
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Arion-arm64-firma-00
+          path: ${{ runner.temp }}/arion-signing/arion-arm64.part-00
+          if-no-files-found: ignore
+          compression-level: 0
+
+      - name: Subir parte 01 para la firma local
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Arion-arm64-firma-01
+          path: ${{ runner.temp }}/arion-signing/arion-arm64.part-01
+          if-no-files-found: ignore
+          compression-level: 0
+
+      - name: Subir parte 02 para la firma local
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Arion-arm64-firma-02
+          path: ${{ runner.temp }}/arion-signing/arion-arm64.part-02
+          if-no-files-found: ignore
+          compression-level: 0
+
+      - name: Subir parte 03 para la firma local
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Arion-arm64-firma-03
+          path: ${{ runner.temp }}/arion-signing/arion-arm64.part-03
+          if-no-files-found: ignore
+          compression-level: 0
+
+      - name: Subir parte 04 para la firma local
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Arion-arm64-firma-04
+          path: ${{ runner.temp }}/arion-signing/arion-arm64.part-04
+          if-no-files-found: ignore
+          compression-level: 0
+
+      - name: Subir parte 05 para la firma local
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Arion-arm64-firma-05
+          path: ${{ runner.temp }}/arion-signing/arion-arm64.part-05
+          if-no-files-found: ignore
+          compression-level: 0
 
       - name: Firmar y verificar la actualización de Arion
         id: arion_signature
@@ -153,17 +231,17 @@ jobs:
           fi
           export ARION_CERT_SHA256=$(cat tools/arion-release.sha256)
           bash tools/sign_arion_update.sh "$BT/apksigner" \
-            app/build/outputs/apk/release/app-release-unsigned.apk app/build/signed/Arion.apk
+            "$RUNNER_TEMP/Arion-universal-unsigned.apk" app/build/signed/Arion.apk
           bash tools/sign_arion_update.sh "$BT/apksigner" \
             chatgpt/build/outputs/apk/release/chatgpt-release-unsigned.apk chatgpt/build/signed/ChatGPT-Web.apk
           echo "signed=true" >> "$GITHUB_OUTPUT"
 
       - name: Subir actualización firmada de Arion
         if: steps.arion_signature.outputs.signed == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: Arion-actualizacion
           path: app/build/signed/Arion.apk
+          archive: false
           if-no-files-found: error
 
       - name: Subir actualización firmada de ChatGPT Web
@@ -181,9 +259,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
-          name: Arion-arm64
+          name: Arion-arm64.apk
           path: dist
 
       - name: Publicar el APK directo en GitHub Releases
