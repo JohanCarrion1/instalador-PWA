@@ -37,10 +37,30 @@ jobs:
         with:
           gradle-version: "9.4.1"
 
-      - name: Compilar MiMo Studio y ChatGPT Web
+      - name: Compilar Qwen Coder
         if: github.ref_type != 'tag'
         run: |
-          gradle :pwa:assembleDebug :pwa:assembleRelease :chatgpt:assembleRelease -PmimoPreview=true \
+          gradle :pwa:assembleRelease -PpwaPreset=qwen \
+            "-PpwaVersion=$((GITHUB_RUN_NUMBER + 2))" --no-daemon --stacktrace
+          mv pwa/build/outputs/apk/release/pwa-release-unsigned.apk "$RUNNER_TEMP/Qwen-Coder-unsigned.apk"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          badging=$("$BT/aapt2" dump badging "$RUNNER_TEMP/Qwen-Coder-unsigned.apk")
+          grep -F "package: name='pwa.ai.qwen.coder'" <<< "$badging"
+          grep -Fx "application-label:'Qwen Coder'" <<< "$badging"
+          cmp pwa/src/qwen/assets/pwa.json <(unzip -p "$RUNNER_TEMP/Qwen-Coder-unsigned.apk" assets/pwa.json)
+
+      - name: Subir Qwen Coder para firma
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Qwen-Coder-sin-firma
+          path: ${{ runner.temp }}/Qwen-Coder-unsigned.apk
+          if-no-files-found: error
+
+      - name: Compilar MiMo Studio
+        if: github.ref_type != 'tag'
+        run: |
+          gradle :pwa:assembleDebug :pwa:assembleRelease -PmimoPreview=true \
             "-PpwaVersion=$((GITHUB_RUN_NUMBER + 2))" --no-daemon --stacktrace
           mv pwa/build/outputs/apk/release/pwa-release-unsigned.apk "$RUNNER_TEMP/MiMo-Studio-unsigned.apk"
 
@@ -58,14 +78,6 @@ jobs:
         with:
           name: MiMo-Studio-sin-firma
           path: ${{ runner.temp }}/MiMo-Studio-unsigned.apk
-          if-no-files-found: error
-
-      - name: Subir ChatGPT Web para firma local
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ChatGPT-Web-sin-firma
-          path: chatgpt/build/outputs/apk/release/chatgpt-release-unsigned.apk
           if-no-files-found: error
 
       - name: Probar el generador de APK y las reglas de bloqueo
@@ -172,26 +184,6 @@ jobs:
             app/build/outputs/apk/release/app-release-unsigned.apk app/build/signed/Arion-arm64.apk
           echo "signed=true" >> "$GITHUB_OUTPUT"
 
-      - name: Firmar y verificar la actualización de ChatGPT Web
-        id: chatgpt_signature
-        if: >-
-          github.ref == 'refs/heads/instalador-android' &&
-          (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.sign_update))
-        env:
-          ARION_KEYSTORE_BASE64: ${{ secrets.ARION_KEYSTORE_BASE64 }}
-          ARION_KEYSTORE_PASSWORD: ${{ secrets.ARION_KEYSTORE_PASSWORD }}
-          ARION_KEY_ALIAS: ${{ secrets.ARION_KEY_ALIAS }}
-          ARION_KEY_PASSWORD: ${{ secrets.ARION_KEY_PASSWORD }}
-        run: |
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          if [[ -z "$ARION_KEYSTORE_BASE64" ]]; then
-            exit 0
-          fi
-          export ARION_CERT_SHA256=$(cat tools/arion-release.sha256)
-          bash tools/sign_arion_update.sh "$BT/apksigner" \
-            chatgpt/build/outputs/apk/release/chatgpt-release-unsigned.apk chatgpt/build/signed/ChatGPT-Web.apk
-          echo "signed=true" >> "$GITHUB_OUTPUT"
-
       - name: Subir actualización firmada de Arion
         if: steps.arion_signature.outputs.signed == 'true'
         uses: actions/upload-artifact@v7
@@ -208,14 +200,6 @@ jobs:
           archive: false
           if-no-files-found: error
 
-      - name: Subir actualización firmada de ChatGPT Web
-        if: steps.chatgpt_signature.outputs.signed == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ChatGPT-Web-actualizacion
-          path: chatgpt/build/signed/ChatGPT-Web.apk
-          if-no-files-found: error
-
       - name: Preparar APK para probar la actualización en Android
         if: github.event_name == 'pull_request'
         run: |
@@ -228,6 +212,8 @@ jobs:
             --out "$RUNNER_TEMP/Arion-antes.apk" app/build/outputs/apk/release/app-release-unsigned.apk
           "$BT/apksigner" sign --ks "$KEY" --ks-pass pass:android \
             --out "$RUNNER_TEMP/Arion-despues.apk" "$RUNNER_TEMP/Arion-universal-unsigned.apk"
+          "$BT/apksigner" sign --ks "$KEY" --ks-pass pass:android \
+            --out "$RUNNER_TEMP/Qwen-Coder-ci.apk" "$RUNNER_TEMP/Qwen-Coder-unsigned.apk"
 
       - name: Habilitar KVM para el emulador
         if: github.event_name == 'pull_request'
@@ -237,7 +223,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Probar instalación y actualización de Arion en Android
+      - name: Probar instalación de Arion y Qwen Coder en Android
         if: github.event_name == 'pull_request'
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -248,6 +234,8 @@ jobs:
             adb install -r "$RUNNER_TEMP/Arion-despues.apk" | grep -x Success
             adb shell dumpsys package com.johancarrion.arion | grep -E "versionCode=$((GITHUB_RUN_NUMBER + 2)) "
             adb shell am start -W -n com.johancarrion.arion/com.johancarrion.instaladorpwa.BrowserActivity | grep -F "Status: ok"
+            adb install "$RUNNER_TEMP/Qwen-Coder-ci.apk" | grep -x Success
+            adb shell am start -W -n pwa.ai.qwen.coder/com.johancarrion.pwashell.PwaActivity | grep -F "Status: ok"
 
   publicar-arm64:
     if: github.event_name == 'push' && github.ref_type == 'tag'

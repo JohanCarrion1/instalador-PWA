@@ -80,7 +80,7 @@ class ApkBuilderTest {
 
     @Test
     fun differentAppsHaveDifferentPackages() {
-        build("pwa.com.openai.chatgpt", "ChatGPT", "chatgpt.apk")
+        build("pwa.ai.qwen.coder", "Qwen Coder", "qwen.apk")
         build("pwa.com.deepseek.chat", "DeepSeek", "deepseek.apk")
     }
 }

@@ -26,9 +26,9 @@ En **⋮ → Extensiones** puedes instalar complementos firmados de Mozilla, act
 
 La app usa un filtro integrado de dominios. En **Listas de bloqueo** puedes importar un archivo hosts, una lista de dominios o reglas sin modificadores como `||anuncios.example.org^`. Las excepciones se escriben como `@@||dominio.example.org^`. Para aplicar cambios en una app ya instalada, vuelve a generarla con la misma URL.
 
-## ChatGPT Web
+## Qwen Coder
 
-El APK **ChatGPT Web** abre `https://chatgpt.com/` en una vista con zoom del **80 %**. El botón **Abrir en navegador** permite usar la sesión y el inicio de sesión del navegador de Android. La vista del APK y el navegador mantienen sesiones separadas.
+El APK **Qwen Coder** abre [coder.qwen.ai](https://coder.qwen.ai/) en vista de escritorio, con el inicio de sesión de la web y almacenamiento propio. Usa el [icono oficial](https://assets.alicdn.com/g/qwenweb/qwen-coder-fe/0.0.35/favicon.png) del sitio. Actions genera el artefacto `Qwen-Coder-sin-firma` con `gradle :pwa:assembleRelease -PpwaPreset=qwen`. El certificado de la distribución firmada está fijado en [`tools/qwen-release.sha256`](tools/qwen-release.sha256).
 
 ## APK y compilación
 

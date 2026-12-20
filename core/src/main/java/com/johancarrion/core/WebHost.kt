@@ -50,7 +50,8 @@ class WebHost(
     private val container: FrameLayout,
     private val listener: Listener,
     private val contentBlocker: ContentBlocker? = null,
-    private val profileName: String? = null
+    private val profileName: String? = null,
+    private val retainWebViewIdentity: Boolean = false
 ) {
     interface Listener {
         fun onUrl(url: String) {}
@@ -116,15 +117,23 @@ class WebHost(
     }
 
     private val mobileUserAgent by lazy { web.settings.userAgentString }
+    private var desktopSite = false
 
     fun setDesktopSite(enabled: Boolean) {
-        val agent = if (enabled) {
-            mobileUserAgent.replace(Regex("\\(Linux; Android [^)]*\\)"), "(X11; Linux x86_64)")
+        desktopSite = enabled
+        applyDesktopSite(web)
+        popups.forEach { applyDesktopSite(it.web) }
+    }
+
+    private fun applyDesktopSite(view: WebView) {
+        val agent = if (desktopSite) {
+            val platform = if (retainWebViewIdentity) "(X11; Linux x86_64; wv)" else "(X11; Linux x86_64)"
+            mobileUserAgent.replace(Regex("\\(Linux; Android [^)]*\\)"), platform)
                 .replace(" Mobile Safari/", " Safari/")
         } else mobileUserAgent
-        if (web.settings.userAgentString != agent) web.settings.userAgentString = agent
-        web.settings.loadWithOverviewMode = enabled
-        setUserAgentMetadata(web, agent, mobile = !enabled)
+        if (view.settings.userAgentString != agent) view.settings.userAgentString = agent
+        view.settings.loadWithOverviewMode = desktopSite
+        setUserAgentMetadata(view, agent, mobile = !desktopSite)
     }
 
     private fun cookies(view: WebView = web) =
@@ -195,8 +204,9 @@ class WebHost(
         val major = Regex("Chrome/(\\d+)").find(ua)?.groupValues?.get(1) ?: "126"
         fun brand(name: String, version: String) = UserAgentMetadata.BrandVersion.Builder()
             .setBrand(name).setMajorVersion(version).setFullVersion("$version.0.0.0").build()
+        val product = if (retainWebViewIdentity) "Android WebView" else "Google Chrome"
         val hints = UserAgentMetadata.Builder()
-            .setBrandVersionList(listOf(brand("Chromium", major), brand("Google Chrome", major), brand("Not.A/Brand", "24")))
+            .setBrandVersionList(listOf(brand("Chromium", major), brand(product, major), brand("Not.A/Brand", "24")))
             .setMobile(mobile)
             .setPlatform(if (mobile) "Android" else "Linux")
             .build()
@@ -219,11 +229,15 @@ class WebHost(
 
         // Identidad de navegador: sin "wv" ni "Version/4.0", marcas de Chrome y sin X-Requested-With,
         // para que Google, Xiaomi, etc. no traten la app como un WebView incrustado.
-        val ua = s.userAgentString.replace("; wv", "").replace(" Version/4.0", "")
-        s.userAgentString = ua
-        setUserAgentMetadata(w, ua, mobile = true)
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
-            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s, emptySet())
+        if (retainWebViewIdentity) {
+            s.useWideViewPort = true
+        } else {
+            val ua = s.userAgentString.replace("; wv", "").replace(" Version/4.0", "")
+            s.userAgentString = ua
+            setUserAgentMetadata(w, ua, mobile = true)
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+                WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s, emptySet())
+            }
         }
 
         cookies(w).setAcceptCookie(true)
@@ -326,6 +340,7 @@ class WebHost(
             val popup = WebView(activity)
             profileName?.let { WebViewCompat.setProfile(popup, it) }
             configure(popup)
+            if (desktopSite) applyDesktopSite(popup)
             val origin = TextView(activity).apply {
                 text = "Ventana del sitio"
                 setTextColor(Color.WHITE)

@@ -4,9 +4,14 @@ plugins {
 }
 
 // Se pasan desde el workflow: -PpwaId=pwa.com.ejemplo.app -PpwaVersion=12
-val mimoPreview = providers.gradleProperty("mimoPreview").orNull == "true"
-val pwaId = if (mimoPreview) "pwa.com.xiaomimimo.aistudio.arion"
-    else (findProperty("pwaId") as String?) ?: "pwa.example.app"
+val preset = providers.gradleProperty("pwaPreset").orNull
+    ?: "mimo".takeIf { providers.gradleProperty("mimoPreview").orNull == "true" }
+val pwaId = when (preset) {
+    "mimo" -> "pwa.com.xiaomimimo.aistudio.arion"
+    "qwen" -> "pwa.ai.qwen.coder"
+    null -> providers.gradleProperty("pwaId").getOrElse("pwa.example.app")
+    else -> error("Preset de PWA desconocido: $preset")
+}
 val pwaVersion = providers.gradleProperty("pwaVersion")
     .orElse(providers.gradleProperty("arionVersionCode"))
     .map { it.toInt() }
@@ -25,11 +30,11 @@ android {
         versionName = "1.0"
     }
 
-    if (mimoPreview) {
+    if (preset != null) {
         for (variant in listOf("debug", "release")) {
             sourceSets.getByName(variant) {
-                assets.srcDir("src/mimo/assets")
-                res.srcDir("src/mimo/res")
+                assets.srcDir("src/$preset/assets")
+                res.srcDir("src/$preset/res")
             }
         }
     }
@@ -49,7 +54,7 @@ android {
         release {
             isMinifyEnabled = false
             signingConfig = when {
-                mimoPreview -> null
+                preset != null -> null
                 keystorePath != null -> signingConfigs.getByName("pwa")
                 else -> signingConfigs.getByName("debug")
             }
