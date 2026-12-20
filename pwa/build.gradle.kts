@@ -9,6 +9,7 @@ val preset = providers.gradleProperty("pwaPreset").orNull
 val pwaId = when (preset) {
     "mimo" -> "pwa.com.xiaomimimo.aistudio.arion"
     "qwen" -> "pwa.ai.qwen.coder"
+    "qwenChat" -> "pwa.ai.qwen.chat"
     "dola" -> "pwa.com.dola.chat"
     null -> providers.gradleProperty("pwaId").getOrElse("pwa.example.app")
     else -> error("Preset de PWA desconocido: $preset")

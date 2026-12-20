@@ -74,7 +74,8 @@ class PwaActivity : Activity(), WebHost.Listener {
             ContentBlocker(rules)
         } else null
         val desktopSite = cfg.optBoolean("desktopSite")
-        host = WebHost(this, root, this, blocker, retainWebViewIdentity = desktopSite)
+        val retainWebViewIdentity = cfg.optBoolean("retainWebViewIdentity", desktopSite)
+        host = WebHost(this, root, this, blocker, retainWebViewIdentity = retainWebViewIdentity)
         if (!desktopSite || cfg.has(PageZoom.CONFIG_KEY)) pageZoom = PageZoom(host.web)
         if (desktopSite) configureDesktopSite()
         if (cfg.has(PageZoom.CONFIG_KEY)) host.web.settings.useWideViewPort = true

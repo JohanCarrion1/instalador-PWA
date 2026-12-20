@@ -37,6 +37,26 @@ jobs:
         with:
           gradle-version: "9.4.1"
 
+      - name: Compilar Qwen Chat
+        if: github.ref_type != 'tag'
+        run: |
+          gradle :pwa:assembleRelease -PpwaPreset=qwenChat \
+            "-PpwaVersion=$((GITHUB_RUN_NUMBER + 2))" --no-daemon --stacktrace
+          mv pwa/build/outputs/apk/release/pwa-release-unsigned.apk "$RUNNER_TEMP/Qwen-Chat-unsigned.apk"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          badging=$("$BT/aapt2" dump badging "$RUNNER_TEMP/Qwen-Chat-unsigned.apk")
+          grep -F "package: name='pwa.ai.qwen.chat'" <<< "$badging"
+          grep -Fx "application-label:'Qwen'" <<< "$badging"
+          cmp pwa/src/qwenChat/assets/pwa.json <(unzip -p "$RUNNER_TEMP/Qwen-Chat-unsigned.apk" assets/pwa.json)
+
+      - name: Subir Qwen Chat para firma
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Qwen-Chat-sin-firma
+          path: ${{ runner.temp }}/Qwen-Chat-unsigned.apk
+          if-no-files-found: error
+
       - name: Compilar Dola
         if: github.ref_type != 'tag'
         run: |
@@ -236,6 +256,8 @@ jobs:
             --out "$RUNNER_TEMP/Qwen-Coder-ci.apk" "$RUNNER_TEMP/Qwen-Coder-unsigned.apk"
           "$BT/apksigner" sign --ks "$KEY" --ks-pass pass:android \
             --out "$RUNNER_TEMP/Dola-ci.apk" "$RUNNER_TEMP/Dola-unsigned.apk"
+          "$BT/apksigner" sign --ks "$KEY" --ks-pass pass:android \
+            --out "$RUNNER_TEMP/Qwen-Chat-ci.apk" "$RUNNER_TEMP/Qwen-Chat-unsigned.apk"
 
       - name: Habilitar KVM para el emulador
         if: github.event_name == 'pull_request'
@@ -245,7 +267,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Probar instalación de Arion, Qwen Coder y Dola en Android
+      - name: Probar instalación y apertura en Android
         if: github.event_name == 'pull_request'
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -260,6 +282,8 @@ jobs:
             adb shell am start -W -n pwa.ai.qwen.coder/com.johancarrion.pwashell.PwaActivity | grep -F "Status: ok"
             adb install "$RUNNER_TEMP/Dola-ci.apk" | grep -x Success
             adb shell am start -W -n pwa.com.dola.chat/com.johancarrion.pwashell.PwaActivity | grep -F "Status: ok"
+            adb install "$RUNNER_TEMP/Qwen-Chat-ci.apk" | grep -x Success
+            adb shell am start -W -n pwa.ai.qwen.chat/com.johancarrion.pwashell.PwaActivity | grep -F "Status: ok"
 
   publicar-arm64:
     if: github.event_name == 'push' && github.ref_type == 'tag'
