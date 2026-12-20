@@ -26,12 +26,16 @@ import android.widget.Toast;
 
 import androidx.browser.customtabs.CustomTabsClient;
 import androidx.browser.customtabs.CustomTabsIntent;
+import androidx.webkit.UserAgentMetadata;
+import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.WebViewFeature;
 
 import com.johancarrion.core.DesktopViewport;
 import com.johancarrion.core.PageZoom;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -73,7 +77,14 @@ public final class ChatGptActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout actions = new LinearLayout(this);
-        actions.addView(button(R.string.sign_in, view -> web.loadUrl(LOGIN)),
+        actions.addView(button(R.string.home, view -> {
+            closeSignInWindow();
+            web.loadUrl(CHAT_GPT.toString());
+        }), new LinearLayout.LayoutParams(0, -2, 1));
+        actions.addView(button(R.string.sign_in, view -> {
+            closeSignInWindow();
+            web.loadUrl(LOGIN);
+        }),
                 new LinearLayout.LayoutParams(0, -2, 1));
         actions.addView(button(R.string.options, this::showOptions),
                 new LinearLayout.LayoutParams(0, -2, 1));
@@ -136,7 +147,7 @@ public final class ChatGptActivity extends Activity {
         boolean desktop = preferences.getBoolean(PREF_DESKTOP, false);
         desktopViewport.setEnabled(desktop);
         String userAgent = desktop
-                ? mobileUserAgent.replaceFirst("\\(Linux; Android [^)]*\\)", "(X11; Linux x86_64; wv)")
+                ? mobileUserAgent.replaceFirst("\\(Linux; Android [^)]*\\)", "(X11; Linux x86_64)")
                     .replace(" Mobile Safari/", " Safari/")
                 : mobileUserAgent;
         if (!userAgent.equals(web.getSettings().getUserAgentString())) {
@@ -153,17 +164,20 @@ public final class ChatGptActivity extends Activity {
         view.getSettings().setAllowContentAccess(false);
         view.getSettings().setUseWideViewPort(true);
         view.getSettings().setSupportMultipleWindows(true);
+        view.getSettings().setSupportZoom(true);
+        view.getSettings().setBuiltInZoomControls(true);
+        view.getSettings().setDisplayZoomControls(false);
+        applyBrowserIdentity(view);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(view, true);
         view.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView active, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
                 Uri url = request.getUrl();
                 if (!"https".equalsIgnoreCase(url.getScheme()) || url.getUserInfo() != null) return true;
-                if (isOfficialPage(url)) return false;
-                boolean externalSignIn = isExternalSignIn(url.getHost());
-                openBrowserOrExplain(externalSignIn ? CHAT_GPT : url);
-                if (active == signInWindow) closeSignInWindow();
-                return true;
+                // Como en el inicio de sesión de Xiaomi: todo https (Google, Apple, Microsoft,
+                // auth.openai.com...) se queda dentro de la app, con la misma sesión y cookies.
+                return false;
             }
 
             @Override
@@ -190,8 +204,7 @@ public final class ChatGptActivity extends Activity {
         view.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onCreateWindow(WebView opener, boolean dialog, boolean userGesture, Message result) {
-                if (!userGesture || opener != web || opener.getUrl() == null
-                        || !isOfficialPage(Uri.parse(opener.getUrl()))
+                if (!userGesture || (opener != web && opener != signInWindow)
                         || !(result.obj instanceof WebView.WebViewTransport)) return false;
                 showSignInWindow((WebView.WebViewTransport) result.obj);
                 result.sendToTarget();
@@ -204,6 +217,34 @@ public final class ChatGptActivity extends Activity {
             }
         });
         return view;
+    }
+
+    private void applyBrowserIdentity(WebView view) {
+        String ua = view.getSettings().getUserAgentString()
+                .replace("; wv", "").replace(" Version/4.0", "");
+        view.getSettings().setUserAgentString(ua);
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chrome/(\\d+)").matcher(ua);
+            String major = m.find() ? m.group(1) : "126";
+            UserAgentMetadata hints = new UserAgentMetadata.Builder()
+                    .setBrandVersionList(Arrays.asList(
+                            brand("Chromium", major),
+                            brand("Google Chrome", major),
+                            brand("Not.A/Brand", "24")))
+                    .setMobile(true)
+                    .setPlatform("Android")
+                    .build();
+            WebSettingsCompat.setUserAgentMetadata(view.getSettings(), hints);
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(
+                    view.getSettings(), Collections.<String>emptySet());
+        }
+    }
+
+    private UserAgentMetadata.BrandVersion brand(String name, String version) {
+        return new UserAgentMetadata.BrandVersion.Builder()
+                .setBrand(name).setMajorVersion(version).setFullVersion(version + ".0.0.0").build();
     }
 
     private void showSignInWindow(WebView.WebViewTransport transport) {
@@ -238,14 +279,6 @@ public final class ChatGptActivity extends Activity {
         web.setVisibility(android.view.View.VISIBLE);
     }
 
-    private boolean isOfficialPage(Uri url) {
-        if (!"https".equalsIgnoreCase(url.getScheme()) || url.getUserInfo() != null) return false;
-        if (url.getPort() != -1 && url.getPort() != 443) return false;
-        String host = url.getHost();
-        return isChatGpt(url) || "auth.openai.com".equalsIgnoreCase(host)
-                || "auth0.openai.com".equalsIgnoreCase(host);
-    }
-
     private void applyZoom(String url) {
         if (url != null && isChatGpt(Uri.parse(url))) {
             pageZoom.apply(url, preferences.getInt(PREF_ZOOM, DEFAULT_ZOOM));
@@ -255,12 +288,6 @@ public final class ChatGptActivity extends Activity {
     private boolean isChatGpt(Uri url) {
         return "https".equalsIgnoreCase(url.getScheme())
                 && "chatgpt.com".equalsIgnoreCase(url.getHost());
-    }
-
-    private boolean isExternalSignIn(String host) {
-        return "accounts.google.com".equalsIgnoreCase(host)
-                || "appleid.apple.com".equalsIgnoreCase(host)
-                || "login.microsoftonline.com".equalsIgnoreCase(host);
     }
 
     private void openBrowserOrExplain(Uri url) {

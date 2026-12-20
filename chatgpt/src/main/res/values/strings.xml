@@ -4,6 +4,7 @@
     <string name="browser_missing">Para abrir chatgpt.com e iniciar sesión, necesitas un navegador web habilitado en tu teléfono.</string>
     <string name="open_in_browser">Abrir en navegador</string>
     <string name="browser_session">El navegador usa su propia sesión de ChatGPT.</string>
+    <string name="home">Inicio</string>
     <string name="sign_in">Iniciar sesión</string>
     <string name="options">Opciones</string>
     <string name="desktop_mode">Modo escritorio</string>
