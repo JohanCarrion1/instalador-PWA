@@ -30,6 +30,10 @@ La app usa un filtro integrado de dominios. En **Listas de bloqueo** puedes impo
 
 El APK **Qwen Coder** abre [coder.qwen.ai](https://coder.qwen.ai/) en vista de escritorio, con el inicio de sesión de la web y almacenamiento propio. Usa el [icono oficial](https://assets.alicdn.com/g/qwenweb/qwen-coder-fe/0.0.35/favicon.png) del sitio. Actions genera el artefacto `Qwen-Coder-sin-firma` con `gradle :pwa:assembleRelease -PpwaPreset=qwen`. El certificado de la distribución firmada está fijado en [`tools/qwen-release.sha256`](tools/qwen-release.sha256).
 
+## Dola
+
+El APK **Dola** abre [dola.com/chat](https://www.dola.com/chat/) en vista de escritorio al **85 %**, con el inicio de sesión de la web y almacenamiento propio. Usa el [icono oficial](https://sf-flow-web-cdn.ciciai.com/obj/ocean-flow-web-sg/favicon/dolaball/192x192.png) del sitio. Actions genera el artefacto `Dola-sin-firma` con `gradle :pwa:assembleRelease -PpwaPreset=dola`. El certificado de la distribución firmada está fijado en [`tools/dola-release.sha256`](tools/dola-release.sha256).
+
 ## APK y compilación
 
 Las versiones de prueba etiquetadas como `arion-v*-arm64-pruebas` publican `Arion-pruebas-arm64.apk` en [GitHub Releases](https://github.com/JohanCarrion1/instalador-PWA/releases).

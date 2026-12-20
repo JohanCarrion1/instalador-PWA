@@ -169,7 +169,7 @@ class PwaActivity : Activity(), WebHost.Listener {
     }
 
     private companion object {
-        // Qwen declara una ventana móvil incluso al recibir una identidad de escritorio.
+        // Qwen y Dola declaran una ventana móvil incluso con identidad de escritorio.
         val DESKTOP_VIEWPORT = """
             (() => {
               const adjustViewport = () => {
