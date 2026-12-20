@@ -37,46 +37,6 @@ jobs:
         with:
           gradle-version: "9.4.1"
 
-      - name: Compilar Qwen Chat
-        if: github.ref_type != 'tag'
-        run: |
-          gradle :pwa:assembleRelease -PpwaPreset=qwenChat \
-            "-PpwaVersion=$((GITHUB_RUN_NUMBER + 2))" --no-daemon --stacktrace
-          mv pwa/build/outputs/apk/release/pwa-release-unsigned.apk "$RUNNER_TEMP/Qwen-Chat-unsigned.apk"
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          badging=$("$BT/aapt2" dump badging "$RUNNER_TEMP/Qwen-Chat-unsigned.apk")
-          grep -F "package: name='pwa.ai.qwen.chat'" <<< "$badging"
-          grep -Fx "application-label:'Qwen'" <<< "$badging"
-          cmp pwa/src/qwenChat/assets/pwa.json <(unzip -p "$RUNNER_TEMP/Qwen-Chat-unsigned.apk" assets/pwa.json)
-
-      - name: Subir Qwen Chat para firma
-        if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Qwen-Chat-sin-firma
-          path: ${{ runner.temp }}/Qwen-Chat-unsigned.apk
-          if-no-files-found: error
-
-      - name: Compilar Dola
-        if: github.ref_type != 'tag'
-        run: |
-          gradle :pwa:assembleRelease -PpwaPreset=dola \
-            "-PpwaVersion=$((GITHUB_RUN_NUMBER + 2))" --no-daemon --stacktrace
-          mv pwa/build/outputs/apk/release/pwa-release-unsigned.apk "$RUNNER_TEMP/Dola-unsigned.apk"
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          badging=$("$BT/aapt2" dump badging "$RUNNER_TEMP/Dola-unsigned.apk")
-          grep -F "package: name='pwa.com.dola.chat'" <<< "$badging"
-          grep -Fx "application-label:'Dola'" <<< "$badging"
-          cmp pwa/src/dola/assets/pwa.json <(unzip -p "$RUNNER_TEMP/Dola-unsigned.apk" assets/pwa.json)
-
-      - name: Subir Dola para firma
-        if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Dola-sin-firma
-          path: ${{ runner.temp }}/Dola-unsigned.apk
-          if-no-files-found: error
-
       - name: Compilar Qwen Coder
         if: github.ref_type != 'tag'
         run: |
@@ -254,10 +214,6 @@ jobs:
             --out "$RUNNER_TEMP/Arion-despues.apk" "$RUNNER_TEMP/Arion-universal-unsigned.apk"
           "$BT/apksigner" sign --ks "$KEY" --ks-pass pass:android \
             --out "$RUNNER_TEMP/Qwen-Coder-ci.apk" "$RUNNER_TEMP/Qwen-Coder-unsigned.apk"
-          "$BT/apksigner" sign --ks "$KEY" --ks-pass pass:android \
-            --out "$RUNNER_TEMP/Dola-ci.apk" "$RUNNER_TEMP/Dola-unsigned.apk"
-          "$BT/apksigner" sign --ks "$KEY" --ks-pass pass:android \
-            --out "$RUNNER_TEMP/Qwen-Chat-ci.apk" "$RUNNER_TEMP/Qwen-Chat-unsigned.apk"
 
       - name: Habilitar KVM para el emulador
         if: github.event_name == 'pull_request'
@@ -280,10 +236,53 @@ jobs:
             adb shell am start -W -n com.johancarrion.arion/com.johancarrion.instaladorpwa.BrowserActivity | grep -F "Status: ok"
             adb install "$RUNNER_TEMP/Qwen-Coder-ci.apk" | grep -x Success
             adb shell am start -W -n pwa.ai.qwen.coder/com.johancarrion.pwashell.PwaActivity | grep -F "Status: ok"
-            adb install "$RUNNER_TEMP/Dola-ci.apk" | grep -x Success
-            adb shell am start -W -n pwa.com.dola.chat/com.johancarrion.pwashell.PwaActivity | grep -F "Status: ok"
-            adb install "$RUNNER_TEMP/Qwen-Chat-ci.apk" | grep -x Success
-            adb shell am start -W -n pwa.ai.qwen.chat/com.johancarrion.pwashell.PwaActivity | grep -F "Status: ok"
+
+  chatgpt:
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.4.1"
+      - name: Compilar ChatGPT Web
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34"
+          gradle :chatgpt:assembleDebug :chatgpt:assembleRelease \
+            "-PpwaVersion=$((GITHUB_RUN_NUMBER + 2))" --no-daemon --stacktrace
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging chatgpt/build/outputs/apk/release/chatgpt-release-unsigned.apk |
+            grep -F "package: name='com.johancarrion.chatgptweb'"
+
+      - name: Subir ChatGPT Web para firma
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChatGPT-Web-sin-firma
+          path: chatgpt/build/outputs/apk/release/chatgpt-release-unsigned.apk
+          if-no-files-found: error
+
+      - name: Habilitar KVM para el emulador
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Probar instalación, zoom y modo escritorio de ChatGPT
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          script: |
+            adb install chatgpt/build/outputs/apk/debug/chatgpt-debug.apk | grep -x Success
+            adb shell svc wifi disable
+            adb shell svc data disable
+            python3 chatgpt/src/test/verify_display.py
 
   publicar-arm64:
     if: github.event_name == 'push' && github.ref_type == 'tag'

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ChatGPT Web</string>
+    <string name="browser_missing">Para abrir chatgpt.com e iniciar sesión, necesitas un navegador web habilitado en tu teléfono.</string>
+    <string name="open_in_browser">Abrir en navegador</string>
+    <string name="browser_session">El navegador usa su propia sesión de ChatGPT.</string>
+    <string name="sign_in">Iniciar sesión</string>
+    <string name="options">Opciones</string>
+    <string name="desktop_mode">Modo escritorio</string>
+    <string name="zoom">Zoom</string>
+    <string name="zoom_menu">Zoom (%1$d %%)</string>
+    <string name="zoom_value">%1$d %%</string>
+    <color name="chat_background">#FFFFFF</color>
+</resources>

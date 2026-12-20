@@ -5,15 +5,13 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.FrameLayout
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
 import com.johancarrion.core.ArionLinks
 import com.johancarrion.core.ContentBlocker
+import com.johancarrion.core.DesktopViewport
 import com.johancarrion.core.PageZoom
 import com.johancarrion.core.WebHost
 import org.json.JSONObject
@@ -29,7 +27,7 @@ class PwaActivity : Activity(), WebHost.Listener {
     private var inheritedZoom = PageZoom.DEFAULT
     private lateinit var startUrl: String
     private lateinit var installerPackage: String
-    private var viewportFallbackOrigin: String? = null
+    private var desktopViewport: DesktopViewport? = null
     private var barColor = Color.BLACK
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,10 +72,12 @@ class PwaActivity : Activity(), WebHost.Listener {
             ContentBlocker(rules)
         } else null
         val desktopSite = cfg.optBoolean("desktopSite")
-        val retainWebViewIdentity = cfg.optBoolean("retainWebViewIdentity", desktopSite)
-        host = WebHost(this, root, this, blocker, retainWebViewIdentity = retainWebViewIdentity)
+        host = WebHost(this, root, this, blocker, retainWebViewIdentity = desktopSite)
         if (!desktopSite || cfg.has(PageZoom.CONFIG_KEY)) pageZoom = PageZoom(host.web)
-        if (desktopSite) configureDesktopSite()
+        if (desktopSite) {
+            host.setDesktopSite(true)
+            desktopViewport = DesktopViewport(host.web, startUrl).apply { setEnabled(true) }
+        }
         if (cfg.has(PageZoom.CONFIG_KEY)) host.web.settings.useWideViewPort = true
         host.normalSystemUiFlags = flags
         setContentView(root)
@@ -86,27 +86,8 @@ class PwaActivity : Activity(), WebHost.Listener {
     }
 
     override fun onPageFinished(url: String) {
-        if (viewportFallbackOrigin == httpsOrigin(url) && viewportFallbackOrigin != null) {
-            host.web.evaluateJavascript(DESKTOP_VIEWPORT, null)
-        }
+        desktopViewport?.onPageFinished(url)
         syncZoom(url)
-    }
-
-    private fun configureDesktopSite() {
-        host.setDesktopSite(true)
-        val origin = httpsOrigin(startUrl) ?: return
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(host.web, DESKTOP_VIEWPORT, setOf(origin))
-        } else {
-            viewportFallbackOrigin = origin
-        }
-    }
-
-    private fun httpsOrigin(url: String): String? {
-        val uri = Uri.parse(url)
-        if (uri.scheme != "https" || uri.encodedUserInfo != null) return null
-        val hostname = uri.host ?: return null
-        return if (uri.port in listOf(-1, 443)) "https://$hostname" else "https://$hostname:${uri.port}"
     }
 
     private fun barIconFlags(): Int {
@@ -167,25 +148,5 @@ class PwaActivity : Activity(), WebHost.Listener {
     override fun onDestroy() {
         if (::host.isInitialized) host.destroy()
         super.onDestroy()
-    }
-
-    private companion object {
-        // Qwen y Dola declaran una ventana móvil incluso con identidad de escritorio.
-        val DESKTOP_VIEWPORT = """
-            (() => {
-              const adjustViewport = () => {
-                const viewport = document.querySelector('meta[name="viewport"]');
-                if (!viewport) return false;
-                viewport.content = 'width=980,viewport-fit=cover';
-                return true;
-              };
-              if (adjustViewport() || document.readyState !== 'loading') return;
-              const observer = new MutationObserver(() => {
-                if (adjustViewport()) observer.disconnect();
-              });
-              observer.observe(document, { childList: true, subtree: true });
-              document.addEventListener('DOMContentLoaded', () => observer.disconnect(), { once: true });
-            })();
-        """.trimIndent()
     }
 }
