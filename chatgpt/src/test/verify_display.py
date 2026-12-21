@@ -33,7 +33,7 @@ def tap(label):
 def start():
     output = adb("shell", "am", "start", "-W", "-n", ACTIVITY)
     assert "Status: ok" in output, output
-    wait_for_ui_text("Iniciar sesión")
+    wait_for_ui_text("Inicio")
 
 
 def wait_for_preferences(desktop):
