@@ -41,7 +41,6 @@ import java.util.Set;
 
 public final class ChatGptActivity extends Activity {
     private static final Uri CHAT_GPT = Uri.parse("https://chatgpt.com/");
-    private static final String LOGIN = "https://chatgpt.com/auth/login";
     private static final int DEFAULT_ZOOM = 85;
     private static final int[] ZOOM_LEVELS = {50, 60, 70, 75, 80, 85, 90, 95, 100, 110, 125, 150, 175, 200};
     private static final String PREF_ZOOM = "zoom";
@@ -81,11 +80,6 @@ public final class ChatGptActivity extends Activity {
             closeSignInWindow();
             web.loadUrl(CHAT_GPT.toString());
         }), new LinearLayout.LayoutParams(0, -2, 1));
-        actions.addView(button(R.string.sign_in, view -> {
-            closeSignInWindow();
-            web.loadUrl(LOGIN);
-        }),
-                new LinearLayout.LayoutParams(0, -2, 1));
         actions.addView(button(R.string.options, this::showOptions),
                 new LinearLayout.LayoutParams(0, -2, 1));
         layout.addView(actions, new LinearLayout.LayoutParams(-1, -2));
