@@ -4,8 +4,18 @@ plugins {
 }
 
 // Se pasan desde el workflow: -PpwaId=pwa.com.ejemplo.app -PpwaVersion=12
-val pwaId = (findProperty("pwaId") as String?) ?: "pwa.example.app"
-val pwaVersion = ((findProperty("pwaVersion") as String?) ?: "1").toInt()
+val preset = providers.gradleProperty("pwaPreset").orNull
+    ?: "mimo".takeIf { providers.gradleProperty("mimoPreview").orNull == "true" }
+val pwaId = when (preset) {
+    "mimo" -> "pwa.com.xiaomimimo.aistudio.arion"
+    "qwen" -> "pwa.ai.qwen.coder"
+    null -> providers.gradleProperty("pwaId").getOrElse("pwa.example.app")
+    else -> error("Preset de PWA desconocido: $preset")
+}
+val pwaVersion = providers.gradleProperty("pwaVersion")
+    .orElse(providers.gradleProperty("arionVersionCode"))
+    .map { it.toInt() }
+    .getOrElse(1)
 val keystorePath: String? = System.getenv("KEYSTORE_PATH")
 
 android {
@@ -18,6 +28,15 @@ android {
         targetSdk = 34
         versionCode = pwaVersion
         versionName = "1.0"
+    }
+
+    if (preset != null) {
+        for (variant in listOf("debug", "release")) {
+            sourceSets.getByName(variant) {
+                assets.srcDir("src/$preset/assets")
+                res.srcDir("src/$preset/res")
+            }
+        }
     }
 
     signingConfigs {
@@ -34,7 +53,11 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = if (keystorePath != null) signingConfigs.getByName("pwa") else signingConfigs.getByName("debug")
+            signingConfig = when {
+                preset != null -> null
+                keystorePath != null -> signingConfigs.getByName("pwa")
+                else -> signingConfigs.getByName("debug")
+            }
         }
     }
 
@@ -43,11 +66,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 }
 
 dependencies {
     implementation(project(":core"))
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
