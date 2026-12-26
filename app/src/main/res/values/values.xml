@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">GPT Web</string>
+    <color name="bg">#FFFFFF</color>
+    <color name="icon_bg">#1F2A44</color>
+    <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">@color/bg</item>
+    </style>
+</resources>
