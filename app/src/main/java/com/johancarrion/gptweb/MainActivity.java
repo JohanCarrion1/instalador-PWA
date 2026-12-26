@@ -39,15 +39,11 @@ public final class MainActivity extends Activity {
     private static final int REQ_FILE = 1;
     private static final int REQ_MIC = 2;
 
-    /** Zoom 80 %: la página se dibuja 1,25 veces más ancha que la pantalla. Solo en chatgpt.com. */
+    /** Zoom de página al 80 %, aplicado solo a chatgpt.com. */
     private static final String ZOOM_80 =
-            "(function(){if(location.hostname!=='chatgpt.com'||window.__z80)return;window.__z80=1;"
-          + "function z(){var h=document.head;if(!h)return;var m=h.querySelector('meta[name=viewport]');"
-          + "if(!m){m=document.createElement('meta');m.name='viewport';h.appendChild(m);}"
-          + "var c='width='+Math.round(screen.width/0.8)+', initial-scale=0.8, viewport-fit=cover';"
-          + "if(m.content!==c)m.content=c;}"
-          + "z();new MutationObserver(z).observe(document.documentElement,{childList:true,subtree:true,"
-          + "attributes:true,attributeFilter:['content']});window.addEventListener('resize',z);})();";
+            "(function(){if(location.hostname!=='chatgpt.com')return;"
+          + "var root=document.documentElement;if(!root)return;"
+          + "root.style.setProperty('zoom','0.8','important');})();";
 
     private WebView web;
     private Dialog popupDialog;
