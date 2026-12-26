@@ -127,7 +127,6 @@ public final class MainActivity extends Activity {
 
         @Override
         public void onPageFinished(WebView view, String url) {
-            view.evaluateJavascript(ZOOM_80, null);
             CookieManager.getInstance().flush();
         }
 
