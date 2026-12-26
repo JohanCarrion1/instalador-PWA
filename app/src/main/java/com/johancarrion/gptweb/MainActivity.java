@@ -65,6 +65,7 @@ public final class MainActivity extends Activity {
 
     private WebView createWebView() {
         WebView view = new WebView(this);
+        view.setBackgroundColor(getColor(R.color.bg));
         WebSettings s = view.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -143,8 +144,8 @@ public final class MainActivity extends Activity {
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
             if (view != web || !request.isForMainFrame()) return;
             view.loadDataWithBaseURL(HOME, "<meta name=viewport content='width=device-width'>"
-                    + "<body style='font-family:sans-serif;text-align:center;padding:64px 24px'>"
-                    + "<h2>Sin conexión</h2><a href='" + HOME + "'>Reintentar</a></body>",
+                    + "<body style='font-family:sans-serif;text-align:center;padding:64px 24px;background:#212121;color:#eee'>"
+                    + "<h2>Sin conexión</h2><a href='" + HOME + "'>Reintentar</a><style>a{color:#8ab4f8}</style></body>",
                     "text/html", "utf-8", null);
         }
     }
@@ -155,7 +156,7 @@ public final class MainActivity extends Activity {
             if (!gesture) return false;
             closePopup();
             popup = createWebView();
-            popupDialog = new Dialog(MainActivity.this, android.R.style.Theme_Material_Light_NoActionBar);
+            popupDialog = new Dialog(MainActivity.this, android.R.style.Theme_Material_NoActionBar);
             popupDialog.setContentView(popup, new ViewGroup.LayoutParams(-1, -1));
             popupDialog.setOnCancelListener(d -> closePopup());
             popupDialog.show();
