@@ -1,4 +1,4 @@
-# GPT Web
+# Chat GPT
 
 App Android mínima que abre chatgpt.com sin barra de direcciones, con zoom al 80 % e inicio de sesión dentro de la app.
 No es una app oficial de OpenAI.
