@@ -39,12 +39,6 @@ public final class MainActivity extends Activity {
     private static final int REQ_FILE = 1;
     private static final int REQ_MIC = 2;
 
-    /** Zoom de página al 80 %, aplicado solo a chatgpt.com. */
-    private static final String ZOOM_80 =
-            "(function(){if(location.hostname!=='chatgpt.com')return;"
-          + "var root=document.documentElement;if(!root)return;"
-          + "root.style.setProperty('zoom','0.8','important');})();";
-
     private WebView web;
     private Dialog popupDialog;
     private WebView popup;
@@ -68,7 +62,10 @@ public final class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(false);
         s.setSupportMultipleWindows(true);
+        // Escala toda la página del WebView al 80 %, incluidos textos, botones y campos.
+        view.setInitialScale(80);
         s.setSupportZoom(true);
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
@@ -122,12 +119,10 @@ public final class MainActivity extends Activity {
 
         @Override
         public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
-            view.evaluateJavascript(ZOOM_80, null);
         }
 
         @Override
         public void onPageCommitVisible(WebView view, String url) {
-            view.evaluateJavascript(ZOOM_80, null);
         }
 
         @Override
