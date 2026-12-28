@@ -37,24 +37,20 @@ import java.util.regex.Pattern;
 public final class MainActivity extends Activity {
     private static final String HOME = BuildConfig.HOME;
 
-    private ViewGroup scaledPage(WebView page) {
-        final float scale = 0.8f;
-        android.widget.FrameLayout frame = new android.widget.FrameLayout(this) {
-            @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                super.onMeasure(widthSpec, heightSpec);
-                int w = (int) Math.ceil(getMeasuredWidth() / scale);
-                int h = (int) Math.ceil(getMeasuredHeight() / scale);
-                page.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
-                        MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
-            }
-        };
-        page.setPivotX(0);
-        page.setPivotY(0);
-        page.setScaleX(scale);
-        page.setScaleY(scale);
-        frame.addView(page, new android.widget.FrameLayout.LayoutParams(-1, -1, android.view.Gravity.TOP | android.view.Gravity.LEFT));
-        return frame;
+    private String layoutScript;
+
+    private String readLayout() {
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                new java.io.InputStreamReader(getAssets().open("layout.js"), "UTF-8"))) {
+            StringBuilder script = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) script.append(line).append('\n');
+            return script.toString();
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException(ex);
+        }
     }
+
     private static final int REQ_FILE = 1;
     private static final int REQ_MIC = 2;
 
@@ -67,8 +63,9 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        layoutScript = readLayout();
         web = createWebView();
-        setContentView(scaledPage(web));
+        setContentView(web);
         if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
     }
 
@@ -92,6 +89,11 @@ public final class MainActivity extends Activity {
         view.setWebViewClient(new Client());
         view.setWebChromeClient(new Chrome());
         view.setDownloadListener((url, agent, disposition, mime, length) -> download(url, agent, disposition, mime));
+        view.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
+        if (web == null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            androidx.webkit.WebViewCompat.addDocumentStartJavaScript(view, layoutScript,
+                    new java.util.HashSet<>(Arrays.asList("https://chatgpt.com", "https://www.dola.com", "https://dola.com")));
+        }
         return view;
     }
 
@@ -136,6 +138,7 @@ public final class MainActivity extends Activity {
 
         @Override
         public void onPageFinished(WebView view, String url) {
+            if (view == web) view.evaluateJavascript(layoutScript, null);
             CookieManager.getInstance().flush();
         }
 
@@ -156,7 +159,7 @@ public final class MainActivity extends Activity {
             closePopup();
             popup = createWebView();
             popupDialog = new Dialog(MainActivity.this, android.R.style.Theme_Material_NoActionBar);
-            popupDialog.setContentView(scaledPage(popup), new ViewGroup.LayoutParams(-1, -1));
+            popupDialog.setContentView(popup, new ViewGroup.LayoutParams(-1, -1));
             popupDialog.setOnCancelListener(d -> closePopup());
             popupDialog.show();
             ((WebView.WebViewTransport) result.obj).setWebView(popup);

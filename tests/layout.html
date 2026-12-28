@@ -1,0 +1,18 @@
+<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0;display:flex;height:100dvh}aside{width:256px}main{flex:1;overflow:auto}</style>
+<body><aside>Chats</aside><main><div style="height:2500px"></div><textarea>draft</textarea></main>
+<script src="layout.js"></script><script>
+document.addEventListener('DOMContentLoaded', () => {
+  const chat = document.querySelector('main');
+  const btn = document.querySelector('button');
+  const width = chat.offsetWidth;
+  chat.scrollTop = 500;
+  btn.click();
+  if (chat.offsetWidth !== document.documentElement.clientWidth || chat.offsetWidth <= width) return;
+  btn.click();
+  if (chat.offsetWidth === width && chat.scrollTop === 500 &&
+      document.querySelector('textarea').value === 'draft' &&
+      document.documentElement.scrollHeight === document.documentElement.clientHeight)
+    document.body.dataset.test = 'passed';
+});
+</script>

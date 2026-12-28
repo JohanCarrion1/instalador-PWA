@@ -15,6 +15,12 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
+      - name: Probar panel y scroll con una conversación simulada
+        run: |
+          sed "s/location.hostname/'www.dola.com'/g" app/src/main/assets/layout.js > "$RUNNER_TEMP/layout.js"
+          cp tests/layout.html "$RUNNER_TEMP/layout.html"
+          google-chrome --headless --disable-gpu --window-size=630,1290 --dump-dom "file://$RUNNER_TEMP/layout.html" > "$RUNNER_TEMP/result.html"
+          grep -q 'data-test="passed"' "$RUNNER_TEMP/result.html"
       - name: Compilar
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34"
