@@ -25,11 +25,8 @@ import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.io.InputStream;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Scanner;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -37,13 +34,6 @@ import java.util.regex.Pattern;
 public final class MainActivity extends Activity {
     private static final String HOME = "https://m.youtube.com/";
     private static final int REQ_FILE = 1;
-    private static final String[] AD_HOSTS = {
-        "adnxs.com", "adsrvr.org", "amazon-adsystem.com", "casalemedia.com", "criteo.com", "criteo.net",
-        "doubleclick.net", "googlesyndication.com", "googleadservices.com", "google-analytics.com",
-        "adsafeprotected.com", "outbrain.com", "pubmatic.com", "rubiconproject.com",
-        "scorecardresearch.com", "taboola.com"
-    };
-
     private WebView web;
     private Dialog popupDialog;
     private WebView popup;
@@ -51,16 +41,15 @@ public final class MainActivity extends Activity {
     private View fullScreen;
     private WebChromeClient.CustomViewCallback fullScreenCallback;
     private String adblock;
+    private Rules rules;
     private boolean documentStart;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        try (InputStream in = getAssets().open("adblock.js")) {
-            adblock = new Scanner(in, "UTF-8").useDelimiter("\\A").next();
-        } catch (IOException e) {
-            throw new IllegalStateException(e);
-        }
+        rules = new Rules(this);
+        adblock = rules.script();
+        rules.updateInBackground();
         web = createWebView();
         setContentView(web);
         if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
@@ -137,7 +126,7 @@ public final class MainActivity extends Activity {
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            if (request.isForMainFrame() || !isAdHost(request.getUrl().getHost())) return null;
+            if (request.isForMainFrame() || !rules.blocks(request.getUrl().getHost())) return null;
             return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
         }
 
@@ -218,14 +207,6 @@ public final class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(0);
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         fullScreenCallback.onCustomViewHidden();
-    }
-
-    private static boolean isAdHost(String host) {
-        if (host == null) return false;
-        for (String ad : AD_HOSTS) {
-            if (host.equals(ad) || host.endsWith("." + ad)) return true;
-        }
-        return false;
     }
 
     @Override
