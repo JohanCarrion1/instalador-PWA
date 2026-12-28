@@ -1,7 +1,7 @@
 <resources>
-    <string name="app_name">Tube Web</string>
+    <string name="app_name">YouTube</string>
     <color name="bg">#0F0F0F</color>
-    <color name="icon_bg">#14532D</color>
+    <color name="icon_bg">#FFFFFF</color>
     <style name="App" parent="android:Theme.Material.NoActionBar">
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
