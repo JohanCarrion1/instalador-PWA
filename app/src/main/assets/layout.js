@@ -33,9 +33,24 @@
     `;
     const toggle = document.createElement('button');
     toggle.type = 'button';
-    toggle.style.cssText = 'position:fixed;top:23%;z-index:2147483646;width:36px;height:52px;padding:0;' +
-      'border:1px solid #ffffff40;border-radius:0 14px 14px 0;color:white;background:#292832ed;' +
-      'font:28px/1 sans-serif;touch-action:manipulation;box-shadow:0 2px 8px #0003';
+    toggle.style.cssText = 'position:fixed;top:2px;z-index:2147483646;width:40px;height:40px;padding:0;' +
+      'border:0;border-radius:10px;color:inherit;background:transparent;touch-action:manipulation';
+    const icon = document.createElement('span');
+    icon.style.cssText = 'display:block;margin:auto;width:15px;height:14px;border:1.5px solid currentColor;border-radius:5px';
+    const line = document.createElement('span');
+    line.style.cssText = 'display:block;margin-left:5px;height:100%;border-left:1.5px solid currentColor';
+    icon.append(line);
+    toggle.append(icon);
+    function nativePanelButton(edge) {
+      return Array.from(document.querySelectorAll('button,[role="button"],[aria-label],[title],[data-testid]')).some(el => {
+        if (el === toggle) return false;
+        const label = ['aria-label','title','data-testid'].map(k => el.getAttribute(k) || '').join(' ');
+        if (!/side[-_ ]?bar|barra lateral|panel lateral|toggle[-_ ]?panel|plegar menú|侧边栏/i.test(label)) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.width < 100 && r.height > 0 && r.top >= 0 && r.top < 64 &&
+          r.left < edge + 100 && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).opacity !== '0';
+      });
+    }
     document.body.append(toggle);
     let panel, chat, expanded = false;
     function findColumns() {
@@ -69,9 +84,8 @@
       panel.toggleAttribute('data-jc-panel', expanded);
       chat.toggleAttribute('data-jc-chat', expanded);
       const edge = panel.getBoundingClientRect().right;
-      toggle.hidden = !expanded && edge < 90;
-      toggle.style.left = (expanded ? 0 : Math.max(0, edge - 36)) + 'px';
-      toggle.textContent = expanded ? '›' : '‹';
+      toggle.hidden = !expanded && (edge < 90 || nativePanelButton(edge));
+      toggle.style.left = (edge + 9) + 'px';
       toggle.title = expanded ? 'Mostrar chats' : 'Maximizar chat';
       toggle.setAttribute('aria-label', toggle.title);
     }
@@ -87,7 +101,7 @@
       requestAnimationFrame(() => { pending = false; render(); });
     }
     new MutationObserver(() => {
-      if (!panel?.isConnected || !chat?.isConnected) schedule();
+      schedule();
     }).observe(document.body, {childList:true, subtree:true});
     window.addEventListener('resize', schedule);
     window.addEventListener('load', schedule);

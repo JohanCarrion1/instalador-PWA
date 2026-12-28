@@ -7,7 +7,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const btn = document.querySelector('button');
   const width = chat.offsetWidth;
   chat.scrollTop = 500;
+  if (btn.hidden || btn.getBoundingClientRect().left !== 265) return;
   btn.click();
+  if (btn.getBoundingClientRect().left !== 9) return;
   if (chat.offsetWidth !== document.documentElement.clientWidth || chat.offsetWidth <= width) return;
   btn.click();
   if (chat.offsetWidth === width && chat.scrollTop === 500 &&
