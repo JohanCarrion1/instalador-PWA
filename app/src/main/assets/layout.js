@@ -27,6 +27,7 @@
     if (!dola) return;
 
     style.textContent += `
+      [data-jc-header]{box-sizing:border-box!important;padding-left:54px!important;min-width:0!important;overflow-x:auto!important;scrollbar-width:none}
       [data-jc-panel]{display:none!important}
       [data-jc-chat]{flex:1 1 100%!important;width:100%!important;max-width:none!important;
         min-width:0!important;margin-inline-start:0!important;left:0!important;grid-column:1/-1!important}
@@ -34,7 +35,7 @@
     const toggle = document.createElement('button');
     toggle.type = 'button';
     toggle.style.cssText = 'position:fixed;top:2px;z-index:2147483646;width:40px;height:40px;padding:0;' +
-      'border:0;border-radius:10px;color:inherit;background:transparent;touch-action:manipulation';
+      'border:0;border-radius:10px;color:#fff;background:#242424;touch-action:manipulation';
     const icon = document.createElement('span');
     icon.style.cssText = 'display:block;margin:auto;width:15px;height:14px;border:1.5px solid currentColor;border-radius:5px';
     const line = document.createElement('span');
@@ -74,6 +75,24 @@
       }
       return false;
     }
+    let header;
+    function reserveHeader(edge) {
+      if (toggle.hidden || !header?.isConnected || !chat.contains(header)) {
+        header?.removeAttribute('data-jc-header');
+        header = null;
+      }
+      if (toggle.hidden || header) return;
+      for (const el of document.elementsFromPoint(edge + 65, 21)) {
+        if (!chat.contains(el) || el === chat) continue;
+        const r = el.getBoundingClientRect();
+        if (r.top >= -4 && r.height >= 32 && r.height <= 86 &&
+            Math.abs(r.left - edge) < 12 && r.width >= chat.clientWidth * .8) {
+          header = el;
+          header.setAttribute('data-jc-header', '');
+          break;
+        }
+      }
+    }
     function render() {
       if (!panel?.isConnected || !chat?.isConnected) {
         panel?.removeAttribute('data-jc-panel');
@@ -85,6 +104,7 @@
       chat.toggleAttribute('data-jc-chat', expanded);
       const edge = panel.getBoundingClientRect().right;
       toggle.hidden = !expanded && (edge < 90 || nativePanelButton(edge));
+      reserveHeader(edge);
       toggle.style.left = (edge + 9) + 'px';
       toggle.title = expanded ? 'Mostrar chats' : 'Maximizar chat';
       toggle.setAttribute('aria-label', toggle.title);
