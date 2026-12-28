@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
 
 /** YouTube web a pantalla completa, con bloqueo de anuncios. */
 public final class MainActivity extends Activity {
-    private static final String HOME = "https://m.youtube.com/";
+    private static final String HOME = BuildConfig.HOME;
     private static final int REQ_FILE = 1;
     private WebView web;
     private Dialog popupDialog;
@@ -52,14 +52,70 @@ public final class MainActivity extends Activity {
         rules.updateInBackground();
         web = createWebView();
         setContentView(web);
+        Playback.owner = new java.lang.ref.WeakReference<>(this);
+        if (BuildConfig.DEBUG && getIntent().getBooleanExtra("testAudio", false)) {
+            web.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (isDestroyed()) return;
+                    web.evaluateJavascript("document.querySelector('audio').currentTime", time -> {
+                        if (playing && Playback.active != null)
+                            android.util.Log.i("AudioProbe", "time=" + time);
+                    });
+                    web.postDelayed(this, 1000);
+                }
+            }, 1000);
+            web.loadDataWithBaseURL(HOME, rules.asset("probe.html"), "text/html", "utf-8", null);
+            return;
+        }
         if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
     }
 
+    private boolean playing;
+    private String lastTitle = "";
+
+    private void playback(String data) {
+        if (data == null || data.length() > 300) return;
+        boolean running = data.startsWith("1:");
+        if (!running && !data.startsWith("0:")) return;
+        String title = data.substring(2);
+        if (running == playing && title.equals(lastTitle)) return;
+        lastTitle = title;
+        playing = running;
+        if (Playback.active != null) Playback.active.update(running, title);
+        else if (running) {
+            try {
+                startForegroundService(new Intent(this, Playback.class).putExtra("title", title));
+            } catch (IllegalStateException unavailable) {
+                playing = false;
+            }
+        }
+    }
+
+    void control(String command) {
+        web.evaluateJavascript("window.__tubeControl && window.__tubeControl(" +
+                org.json.JSONObject.quote(command) + ")", null);
+    }
+
     private WebView createWebView() {
-        WebView view = new WebView(this);
+        WebView view = new WebView(this) {
+            @Override protected void onWindowVisibilityChanged(int visibility) {
+                super.onWindowVisibilityChanged(this == web && playing ? VISIBLE : visibility);
+            }
+        };
+        if (web == null && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(view, "TubePlayback",
+                new java.util.HashSet<>(Arrays.asList("https://m.youtube.com", "https://music.youtube.com",
+                        "https://www.youtube.com", "https://youtube.com")),
+                (source, message, origin, main, reply) -> {
+                    if (main && source == web && !isDestroyed() &&
+                            message.getType() == androidx.webkit.WebMessageCompat.TYPE_STRING)
+                        playback(message.getData());
+                });
+        }
         view.setBackgroundColor(getColor(R.color.bg));
         WebSettings s = view.getSettings();
         s.setJavaScriptEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
@@ -121,17 +177,24 @@ public final class MainActivity extends Activity {
 
         @Override
         public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+            if (view == web && playing) playback("0:");
             if (!documentStart) view.evaluateJavascript(adblock, null);
         }
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            if (request.isForMainFrame() || !rules.blocks(request.getUrl().getHost())) return null;
+            Uri uri = request.getUrl();
+            String host = uri.getHost(), path = uri.getPath();
+            boolean adPath = host != null && (host.equals("youtube.com") || host.endsWith(".youtube.com"))
+                    && path != null && (path.startsWith("/pagead/") || path.startsWith("/api/stats/ads")
+                    || path.startsWith("/ptracking/ads/") || path.startsWith("/get_midroll_info"));
+            if (request.isForMainFrame() || (!adPath && !rules.blocks(host))) return null;
             return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
         }
 
         @Override
         public void onPageFinished(WebView view, String url) {
+            if (!documentStart) view.evaluateJavascript(adblock, null);
             CookieManager.getInstance().flush();
         }
 
@@ -255,6 +318,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         closePopup();
+        if (Playback.owner.get() == this) {
+            Playback.owner.clear();
+            stopService(new Intent(this, Playback.class));
+        }
         web.destroy();
         super.onDestroy();
     }

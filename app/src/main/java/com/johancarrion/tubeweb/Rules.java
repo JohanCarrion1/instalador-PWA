@@ -65,7 +65,7 @@ final class Rules {
     String script() {
         String json = cached("rules.json");
         if (!valid(json)) json = asset("rules.json");
-        return "window.__TUBE_RULES=" + json + ";\n" + asset("adblock.js");
+        return "window.__TUBE_RULES=" + json + ";\n" + asset("adblock.js") + "\n" + asset("playback.js");
     }
 
     void updateInBackground() {
@@ -125,7 +125,7 @@ final class Rules {
         }
     }
 
-    private String asset(String name) {
+    String asset(String name) {
         try (InputStream in = context.getAssets().open(name)) {
             return read(in);
         } catch (IOException e) {

@@ -1,8 +1,36 @@
 {
-  "keys": ["adPlacements", "adSlots", "playerAds", "adBreakHeartbeatParams"],
-  "hide": ["ytm-promoted-sparkles-web-renderer", "ytm-promoted-video-renderer", "ytm-companion-ad-renderer",
-           "ytm-ad-slot-renderer", "ad-slot-renderer", "ytd-ad-slot-renderer", ".ytp-ad-overlay-container",
-           "ytm-rich-item-renderer:has(ytm-ad-slot-renderer)"],
-  "adShowing": [".ad-showing"],
-  "skip": [".ytp-ad-skip-button", ".ytp-ad-skip-button-modern", ".ytp-skip-ad-button"]
+  "keys": [
+    "adPlacements",
+    "adSlots",
+    "playerAds",
+    "adBreakHeartbeatParams"
+  ],
+  "hide": [
+    "ytm-promoted-sparkles-web-renderer",
+    "ytm-promoted-video-renderer",
+    "ytm-companion-ad-renderer",
+    "ytm-ad-slot-renderer",
+    "ad-slot-renderer",
+    "ytd-ad-slot-renderer",
+    ".ytp-ad-overlay-container",
+    "ytm-rich-item-renderer:has(ytm-ad-slot-renderer)",
+    "ytmusic-promoted-sparkles-web-renderer",
+    "ytmusic-ad-slot-renderer",
+    "ytmusic-mealbar-promo-renderer",
+    "ytmusic-statement-banner-renderer:has(a[href*='premium'])",
+    "ytd-promoted-sparkles-web-renderer",
+    "ytd-in-feed-ad-layout-renderer",
+    "ytd-display-ad-renderer",
+    ".ytp-ad-overlay-slot"
+  ],
+  "adShowing": [
+    ".ad-showing"
+  ],
+  "skip": [
+    ".ytp-ad-skip-button",
+    ".ytp-ad-skip-button-modern",
+    ".ytp-skip-ad-button",
+    ".ytp-ad-skip-button-container button",
+    "ytmusic-player-bar .skip-ad-button"
+  ]
 }

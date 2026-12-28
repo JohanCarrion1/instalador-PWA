@@ -20,7 +20,7 @@ jobs:
       - name: Compilar
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34"
-          gradle :app:assembleRelease "-PappVersion=$GITHUB_RUN_NUMBER" --no-daemon
+          gradle :app:assembleRelease :app:assembleDebug "-PappVersion=$GITHUB_RUN_NUMBER" --no-daemon
       - name: Recuperar la clave de firma
         uses: actions/cache@v4
         with:
@@ -37,8 +37,11 @@ jobs:
               -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Tube Web, O=Johan Carrion"
           fi
           "$BT/apksigner" sign --ks "$KS" --ks-pass pass:tubeweb-key --key-pass pass:tubeweb-key \
-            --ks-key-alias tubeweb --out Tube-Web.apk app/build/outputs/apk/release/app-release-unsigned.apk
+            --ks-key-alias tubeweb --out Tube-Web.apk app/build/outputs/apk/video/release/app-video-release-unsigned.apk
           "$BT/apksigner" verify --min-sdk-version 26 Tube-Web.apk
+          "$BT/apksigner" sign --ks "$KS" --ks-pass pass:tubeweb-key --key-pass pass:tubeweb-key \
+            --ks-key-alias tubeweb --out YouTube-Music.apk app/build/outputs/apk/music/release/app-music-release-unsigned.apk
+          "$BT/apksigner" verify --min-sdk-version 26 YouTube-Music.apk
       - name: Habilitar KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -50,6 +53,16 @@ jobs:
           api-level: 34
           arch: x86_64
           script: |
+            adb install app/build/outputs/apk/video/debug/app-video-debug.apk
+            bash test/background.sh com.johancarrion.tubeweb
+            adb uninstall com.johancarrion.tubeweb
+            adb install app/build/outputs/apk/music/debug/app-music-debug.apk
+            bash test/background.sh com.johancarrion.tubemusic
+            adb uninstall com.johancarrion.tubemusic
+            adb install YouTube-Music.apk
+            adb shell am start -W -n com.johancarrion.tubemusic/com.johancarrion.tubeweb.MainActivity | grep -F "Status: ok"
+            sleep 6
+            adb shell pidof com.johancarrion.tubemusic
             adb install Tube-Web.apk
             adb shell am start -W -n com.johancarrion.tubeweb/.MainActivity | grep -F "Status: ok"
             sleep 15
@@ -60,4 +73,4 @@ jobs:
         run: |
           gh release view tube-web-latest >/dev/null 2>&1 || gh release create tube-web-latest \
             --title "Tube Web (última versión)" --notes "APK firmado. Se reemplaza en cada compilación." --target "$GITHUB_SHA"
-          gh release upload tube-web-latest Tube-Web.apk --clobber
+          gh release upload tube-web-latest Tube-Web.apk YouTube-Music.apk --clobber

@@ -8,3 +8,10 @@ vm.runInContext(src, ctx);
 assert.strictEqual(vm.runInContext(`JSON.stringify(JSON.parse('{"adPlacements":[1],"playerAds":[1],"v":2}'))`, ctx), '{"v":2}');
 assert.strictEqual(vm.runInContext(`window.ytInitialPlayerResponse={adSlots:[1],id:'x'};JSON.stringify(ytInitialPlayerResponse)`, ctx), '{"id":"x"}');
 console.log('ok');
+
+ctx.location.hostname = 'music.youtube.com';
+ctx.__tubeBlock = false;
+vm.runInContext(src, ctx);
+assert.strictEqual(vm.runInContext(`JSON.stringify(JSON.parse('{"data":{"playerResponse":{"adSlots":[1],"streamingData":{"ok":true}}}}'))`,ctx),
+  '{"data":{"playerResponse":{"streamingData":{"ok":true}}}}');
+assert(ctx.__TUBE_RULES.hide.includes('ytmusic-ad-slot-renderer'));
