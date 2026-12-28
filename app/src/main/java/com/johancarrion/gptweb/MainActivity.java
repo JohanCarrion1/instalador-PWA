@@ -33,9 +33,28 @@ import java.util.Collections;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** ChatGPT a pantalla completa, sin barra de direcciones. El inicio de sesión ocurre dentro de la app. */
+/** Aplicación web a pantalla completa, sin barra de direcciones. El inicio de sesión ocurre dentro de la app. */
 public final class MainActivity extends Activity {
-    private static final String HOME = "https://chatgpt.com/";
+    private static final String HOME = BuildConfig.HOME;
+
+    private ViewGroup scaledPage(WebView page) {
+        final float scale = 0.8f;
+        android.widget.FrameLayout frame = new android.widget.FrameLayout(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                super.onMeasure(widthSpec, heightSpec);
+                int w = (int) Math.ceil(getMeasuredWidth() / scale);
+                int h = (int) Math.ceil(getMeasuredHeight() / scale);
+                page.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
+            }
+        };
+        page.setPivotX(0);
+        page.setPivotY(0);
+        page.setScaleX(scale);
+        page.setScaleY(scale);
+        frame.addView(page, new android.widget.FrameLayout.LayoutParams(-1, -1, android.view.Gravity.TOP | android.view.Gravity.LEFT));
+        return frame;
+    }
     private static final int REQ_FILE = 1;
     private static final int REQ_MIC = 2;
 
@@ -49,7 +68,7 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         web = createWebView();
-        setContentView(web);
+        setContentView(scaledPage(web));
         if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
     }
 
@@ -64,8 +83,6 @@ public final class MainActivity extends Activity {
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(false);
         s.setSupportMultipleWindows(true);
-        // Escala toda la página del WebView al 80 %, incluidos textos, botones y campos.
-        view.setInitialScale(80);
         s.setSupportZoom(true);
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
@@ -118,14 +135,6 @@ public final class MainActivity extends Activity {
         }
 
         @Override
-        public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
-        }
-
-        @Override
-        public void onPageCommitVisible(WebView view, String url) {
-        }
-
-        @Override
         public void onPageFinished(WebView view, String url) {
             CookieManager.getInstance().flush();
         }
@@ -147,7 +156,7 @@ public final class MainActivity extends Activity {
             closePopup();
             popup = createWebView();
             popupDialog = new Dialog(MainActivity.this, android.R.style.Theme_Material_NoActionBar);
-            popupDialog.setContentView(popup, new ViewGroup.LayoutParams(-1, -1));
+            popupDialog.setContentView(scaledPage(popup), new ViewGroup.LayoutParams(-1, -1));
             popupDialog.setOnCancelListener(d -> closePopup());
             popupDialog.show();
             ((WebView.WebViewTransport) result.obj).setWebView(popup);
@@ -178,7 +187,7 @@ public final class MainActivity extends Activity {
         @Override
         public void onPermissionRequest(PermissionRequest request) {
             boolean mic = Arrays.asList(request.getResources()).contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE);
-            if (!mic || !"chatgpt.com".equals(request.getOrigin().getHost())) {
+            if (!mic || !Uri.parse(HOME).getHost().equals(request.getOrigin().getHost())) {
                 request.deny();
                 return;
             }
