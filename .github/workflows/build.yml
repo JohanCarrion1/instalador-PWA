@@ -1,7 +1,7 @@
-name: APK GPT Web
+name: APK Tube Web
 on:
   push:
-    branches: [gpt-pwa]
+    branches: [yt-pwa]
   workflow_dispatch:
 permissions:
   contents: write
@@ -15,6 +15,8 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
+      - name: Probar el bloqueador
+        run: node test/adblock.test.js
       - name: Compilar
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34"
@@ -23,20 +25,20 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/signing
-          key: gptweb-signing-key-v1
+          key: tubeweb-signing-key-v1
       - name: Firmar
         run: |
           set -euo pipefail
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          KS="$RUNNER_TEMP/signing/gptweb.jks"
+          KS="$RUNNER_TEMP/signing/tubeweb.jks"
           if [[ ! -f "$KS" ]]; then
             mkdir -p "$(dirname "$KS")"
-            keytool -genkeypair -keystore "$KS" -storepass gptweb-key -keypass gptweb-key -alias gptweb \
-              -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=GPT Web, O=Johan Carrion"
+            keytool -genkeypair -keystore "$KS" -storepass tubeweb-key -keypass tubeweb-key -alias tubeweb \
+              -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Tube Web, O=Johan Carrion"
           fi
-          "$BT/apksigner" sign --ks "$KS" --ks-pass pass:gptweb-key --key-pass pass:gptweb-key \
-            --ks-key-alias gptweb --out GPT-Web.apk app/build/outputs/apk/release/app-release-unsigned.apk
-          "$BT/apksigner" verify --min-sdk-version 26 GPT-Web.apk
+          "$BT/apksigner" sign --ks "$KS" --ks-pass pass:tubeweb-key --key-pass pass:tubeweb-key \
+            --ks-key-alias tubeweb --out Tube-Web.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$BT/apksigner" verify --min-sdk-version 26 Tube-Web.apk
       - name: Habilitar KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -48,14 +50,14 @@ jobs:
           api-level: 34
           arch: x86_64
           script: |
-            adb install GPT-Web.apk
-            adb shell am start -W -n com.johancarrion.gptweb/.MainActivity | grep -F "Status: ok"
+            adb install Tube-Web.apk
+            adb shell am start -W -n com.johancarrion.tubeweb/.MainActivity | grep -F "Status: ok"
             sleep 15
-            adb shell pidof com.johancarrion.gptweb
+            adb shell pidof com.johancarrion.tubeweb
       - name: Publicar para descargar
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view gpt-web-latest >/dev/null 2>&1 || gh release create gpt-web-latest \
-            --title "GPT Web (última versión)" --notes "APK firmado. Se reemplaza en cada compilación." --target "$GITHUB_SHA"
-          gh release upload gpt-web-latest GPT-Web.apk --clobber
+          gh release view tube-web-latest >/dev/null 2>&1 || gh release create tube-web-latest \
+            --title "Tube Web (última versión)" --notes "APK firmado. Se reemplaza en cada compilación." --target "$GITHUB_SHA"
+          gh release upload tube-web-latest Tube-Web.apk --clobber

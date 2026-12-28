@@ -1,63 +1,66 @@
-package com.johancarrion.gptweb;
+package com.johancarrion.tubeweb;
 
-import android.Manifest;
 import android.app.Activity;
 import android.app.Dialog;
-import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.content.pm.PackageManager;
+import android.content.pm.ActivityInfo;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.Environment;
 import android.os.Message;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.webkit.CookieManager;
-import android.webkit.PermissionRequest;
-import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Toast;
-
 import androidx.webkit.UserAgentMetadata;
 import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
-
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Scanner;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** ChatGPT a pantalla completa, sin barra de direcciones. El inicio de sesión ocurre dentro de la app. */
+/** YouTube web a pantalla completa, con bloqueo de anuncios. */
 public final class MainActivity extends Activity {
-    private static final String HOME = "https://chatgpt.com/";
+    private static final String HOME = "https://m.youtube.com/";
     private static final int REQ_FILE = 1;
-    private static final int REQ_MIC = 2;
-
-    /** Zoom 80 %: la página se dibuja 1,25 veces más ancha que la pantalla. Solo en chatgpt.com. */
-    private static final String ZOOM_80 =
-            "(function(){if(location.hostname!=='chatgpt.com'||window.__z80)return;window.__z80=1;"
-          + "function z(){var h=document.head;if(!h)return;var m=h.querySelector('meta[name=viewport]');"
-          + "if(!m){m=document.createElement('meta');m.name='viewport';h.appendChild(m);}"
-          + "var c='width='+Math.round(screen.width/0.8)+', initial-scale=0.8, viewport-fit=cover';"
-          + "if(m.content!==c)m.content=c;}"
-          + "z();new MutationObserver(z).observe(document.documentElement,{childList:true,subtree:true,"
-          + "attributes:true,attributeFilter:['content']});window.addEventListener('resize',z);})();";
+    private static final String[] AD_HOSTS = {
+        "adnxs.com", "adsrvr.org", "amazon-adsystem.com", "casalemedia.com", "criteo.com", "criteo.net",
+        "doubleclick.net", "googlesyndication.com", "googleadservices.com", "google-analytics.com",
+        "adsafeprotected.com", "outbrain.com", "pubmatic.com", "rubiconproject.com",
+        "scorecardresearch.com", "taboola.com"
+    };
 
     private WebView web;
     private Dialog popupDialog;
     private WebView popup;
     private ValueCallback<Uri[]> fileCallback;
-    private PermissionRequest micRequest;
+    private View fullScreen;
+    private WebChromeClient.CustomViewCallback fullScreenCallback;
+    private String adblock;
+    private boolean documentStart;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        try (InputStream in = getAssets().open("adblock.js")) {
+            adblock = new Scanner(in, "UTF-8").useDelimiter("\\A").next();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
         web = createWebView();
         setContentView(web);
         if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
@@ -81,7 +84,10 @@ public final class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, true);
         view.setWebViewClient(new Client());
         view.setWebChromeClient(new Chrome());
-        view.setDownloadListener((url, agent, disposition, mime, length) -> download(url, agent, disposition, mime));
+        documentStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
+        if (documentStart) {
+            WebViewCompat.addDocumentStartJavaScript(view, adblock, Collections.singleton("https://*.youtube.com"));
+        }
         return view;
     }
 
@@ -126,17 +132,17 @@ public final class MainActivity extends Activity {
 
         @Override
         public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
-            view.evaluateJavascript(ZOOM_80, null);
+            if (!documentStart) view.evaluateJavascript(adblock, null);
         }
 
         @Override
-        public void onPageCommitVisible(WebView view, String url) {
-            view.evaluateJavascript(ZOOM_80, null);
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            if (request.isForMainFrame() || !isAdHost(request.getUrl().getHost())) return null;
+            return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
         }
 
         @Override
         public void onPageFinished(WebView view, String url) {
-            view.evaluateJavascript(ZOOM_80, null);
             CookieManager.getInstance().flush();
         }
 
@@ -186,32 +192,40 @@ public final class MainActivity extends Activity {
         }
 
         @Override
-        public void onPermissionRequest(PermissionRequest request) {
-            boolean mic = Arrays.asList(request.getResources()).contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE);
-            if (!mic || !"chatgpt.com".equals(request.getOrigin().getHost())) {
-                request.deny();
-                return;
-            }
-            if (micRequest != null) micRequest.deny();
-            micRequest = request;
-            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                answerMic(true);
-            } else {
-                requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC);
-            }
+        public void onShowCustomView(View view, CustomViewCallback callback) {
+            if (fullScreen != null) { callback.onCustomViewHidden(); return; }
+            fullScreen = view;
+            fullScreenCallback = callback;
+            view.setBackgroundColor(0xFF000000);
+            ((ViewGroup) getWindow().getDecorView()).addView(view, new ViewGroup.LayoutParams(-1, -1));
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        }
+
+        @Override
+        public void onHideCustomView() {
+            leaveFullScreen();
         }
     }
 
-    private void answerMic(boolean granted) {
-        if (micRequest == null) return;
-        if (granted) micRequest.grant(new String[] {PermissionRequest.RESOURCE_AUDIO_CAPTURE});
-        else micRequest.deny();
-        micRequest = null;
+    private void leaveFullScreen() {
+        if (fullScreen == null) return;
+        ((ViewGroup) getWindow().getDecorView()).removeView(fullScreen);
+        fullScreen = null;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().getDecorView().setSystemUiVisibility(0);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        fullScreenCallback.onCustomViewHidden();
     }
 
-    @Override
-    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
-        if (code == REQ_MIC) answerMic(results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED);
+    private static boolean isAdHost(String host) {
+        if (host == null) return false;
+        for (String ad : AD_HOSTS) {
+            if (host.equals(ad) || host.endsWith("." + ad)) return true;
+        }
+        return false;
     }
 
     @Override
@@ -224,23 +238,6 @@ public final class MainActivity extends Activity {
         }
         fileCallback.onReceiveValue(uris);
         fileCallback = null;
-    }
-
-    private void download(String url, String agent, String disposition, String mime) {
-        if (!url.startsWith("https://") || android.os.Build.VERSION.SDK_INT < 29) {
-            Toast.makeText(this, "Esta descarga no es compatible todavía", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        String name = URLUtil.guessFileName(url, disposition, mime);
-        DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url))
-                .setMimeType(mime)
-                .addRequestHeader("User-Agent", agent)
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
-        String cookies = CookieManager.getInstance().getCookie(url);
-        if (cookies != null) r.addRequestHeader("Cookie", cookies);
-        getSystemService(DownloadManager.class).enqueue(r);
-        Toast.makeText(this, "Descargando " + name, Toast.LENGTH_SHORT).show();
     }
 
     private void closePopup() {
@@ -257,7 +254,8 @@ public final class MainActivity extends Activity {
     @Deprecated
     @Override
     public void onBackPressed() {
-        if (web.canGoBack()) web.goBack();
+        if (fullScreen != null) leaveFullScreen();
+        else if (web.canGoBack()) web.goBack();
         else super.onBackPressed();
     }
 

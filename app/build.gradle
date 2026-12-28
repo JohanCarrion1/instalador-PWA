@@ -1,9 +1,9 @@
 plugins { id "com.android.application" }
 android {
-    namespace "com.johancarrion.gptweb"
+    namespace "com.johancarrion.tubeweb"
     compileSdk 34
     defaultConfig {
-        applicationId "com.johancarrion.gptweb"
+        applicationId "com.johancarrion.tubeweb"
         minSdk 26
         targetSdk 34
         versionCode((project.findProperty("appVersion") ?: "1") as int)

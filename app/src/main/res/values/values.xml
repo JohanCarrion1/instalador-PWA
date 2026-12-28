@@ -1,7 +1,7 @@
 <resources>
-    <string name="app_name">GPT Web</string>
-    <color name="bg">#212121</color>
-    <color name="icon_bg">#1F2A44</color>
+    <string name="app_name">Tube Web</string>
+    <color name="bg">#0F0F0F</color>
+    <color name="icon_bg">#14532D</color>
     <style name="App" parent="android:Theme.Material.NoActionBar">
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
