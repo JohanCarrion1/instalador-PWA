@@ -57,6 +57,12 @@ public final class MainActivity extends Activity {
             web.postDelayed(new Runnable() {
                 @Override public void run() {
                     if (isDestroyed()) return;
+                    if ("music".equals(BuildConfig.FLAVOR)) {
+                        web.evaluateJavascript("if(window.runQueueProbe && document.querySelector('audio').currentTime > 16) window.runQueueProbe();", null);
+                        web.evaluateJavascript("document.title === 'QUEUE_OK'", ok -> {
+                            if ("true".equals(ok)) android.util.Log.i("AudioProbe", "QUEUE_OK");
+                        });
+                    }
                     web.evaluateJavascript("document.querySelector('audio').currentTime", time -> {
                         if (playing && Playback.active != null)
                             android.util.Log.i("AudioProbe", "time=" + time);

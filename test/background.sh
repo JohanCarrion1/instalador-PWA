@@ -18,6 +18,13 @@ home=$(time_now)
 adb shell input keyevent KEYCODE_SLEEP
 sleep 7
 locked=$(time_now)
+if [[ "$package" == com.johancarrion.tubemusic ]]; then
+  for i in {1..40}; do
+    if adb logcat -d -s AudioProbe:I | grep -F 'QUEUE_OK'; then break; fi
+    sleep 1
+  done
+  adb logcat -d -s AudioProbe:I | grep -F 'QUEUE_OK'
+fi
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 echo "$package audio: $before -> $home -> $locked"

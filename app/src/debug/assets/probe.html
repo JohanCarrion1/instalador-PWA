@@ -10,4 +10,37 @@ for(let i=44;i<bytes.length;i++) bytes[i]=128+3*Math.sin(i*.2);
 const a = document.querySelector('audio');
 a.src = URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));
 a.play();
+if (location.hostname === 'music.youtube.com') {
+  const player = document.createElement('div');
+  player.id = 'movie_player';
+  document.body.append(player);
+  let track = 1;
+  player.getVideoData = () => ({video_id:String(track)});
+  player.nextVideo = () => {
+    track++;
+    a.src = URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));
+    a.load();
+  };
+  window.runQueueProbe = () => {
+    if (window.startedProbe) return;
+    window.startedProbe = true;
+    a.currentTime = a.duration - .5;
+    setTimeout(() => {
+      if (track !== 2 || a.paused || a.currentTime < .25) return;
+      window.__tubeControl('pause');
+      const pos = a.currentTime;
+      setTimeout(() => {
+        if (!a.paused || Math.abs(a.currentTime-pos) > .1 || track !== 2) return;
+        window.__tubeControl('play');
+        setTimeout(() => {
+          if (a.paused) return;
+          window.__tubeControl('next');
+          setTimeout(() => {
+            if (track === 3 && !a.paused && a.currentTime > .25) document.title = 'QUEUE_OK';
+          }, 3500);
+        }, 1600);
+      }, 3000);
+    }, 5500);
+  };
+}
 </script>
