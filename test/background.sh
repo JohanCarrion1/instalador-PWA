@@ -13,13 +13,13 @@ for i in {1..25}; do
 done
 test -n "$before"
 adb shell input keyevent KEYCODE_HOME
-sleep 5
+sleep 6
 home=$(time_now)
 adb shell input keyevent KEYCODE_SLEEP
-sleep 7
+sleep 8
 locked=$(time_now)
 if [[ "$package" == com.johancarrion.tubemusic ]]; then
-  for i in {1..40}; do
+  for i in {1..50}; do
     if adb logcat -d -s AudioProbe:I | grep -F 'QUEUE_OK'; then break; fi
     sleep 1
   done

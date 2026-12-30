@@ -52,6 +52,12 @@ public final class MainActivity extends Activity {
         rules.updateInBackground();
         web = createWebView();
         setContentView(web);
+        if ("music".equals(BuildConfig.FLAVOR)) {
+            android.content.IntentFilter events = new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF);
+            events.addAction(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+            if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(audioEvents, events, RECEIVER_NOT_EXPORTED);
+            else registerReceiver(audioEvents, events);
+        }
         Playback.owner = new java.lang.ref.WeakReference<>(this);
         if (BuildConfig.DEBUG && getIntent().getBooleanExtra("testAudio", false)) {
             web.postDelayed(new Runnable() {
@@ -315,14 +321,42 @@ public final class MainActivity extends Activity {
         web.saveState(state);
     }
 
+    private final android.content.BroadcastReceiver audioEvents = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(android.content.Context context, Intent intent) {
+            if (!playing) return;
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) background(true);
+            else if (android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction()))
+                control("pause");
+        }
+    };
+
+    private void background(boolean hidden) {
+        if (!"music".equals(BuildConfig.FLAVOR) || web == null) return;
+        if (hidden && getSystemService(android.media.AudioManager.class).getMode()
+                != android.media.AudioManager.MODE_NORMAL) return;
+        web.evaluateJavascript("window.__tubeBackground && window.__tubeBackground(" + hidden + ")", null);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        background(false);
+    }
+
+    @Override protected void onStop() {
+        if (playing) background(true);
+        super.onStop();
+    }
+
     @Override
     protected void onPause() {
+        if (playing) background(true);
         CookieManager.getInstance().flush();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        if ("music".equals(BuildConfig.FLAVOR)) unregisterReceiver(audioEvents);
         closePopup();
         if (Playback.owner.get() == this) {
             Playback.owner.clear();

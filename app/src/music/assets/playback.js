@@ -1,6 +1,7 @@
 (() => {
   if (window !== top || !window.TubePlayback || window.__tubeControl) return;
   let current, wanted = false, manual = false, transition = 0, previousId = '';
+  let backgroundUntil = 0, recoveries = 0, pauseTap = -Infinity;
   let started = -Infinity, pendingEnd, retry, expires, gesture = -Infinity, generation = 0;
   const player = () => document.querySelector('#movie_player,ytmusic-player #player');
   const media = () => document.querySelector('#movie_player video,ytmusic-player video,video.html5-main-video')
@@ -19,11 +20,13 @@
     cancel();
     wanted = false;
     manual = user;
+    backgroundUntil = 0;
     notify(false);
   }
   function playing(m) {
+    const changedTrack = transition && (current !== m || previousId !== id() || m.currentTime < 1);
+    if (changedTrack) started = performance.now();
     cancel();
-    if (transition) started = performance.now();
     current = m;
     previousId = id();
     wanted = true;
@@ -93,6 +96,7 @@
     gesture = performance.now();
     if (manual && e.type === 'click' && e.target.closest?.('#play-pause-button,.play-pause-button,ytmusic-player-queue-item,ytmusic-play-button')) manual = false;
     if (e.target.closest?.('#play-pause-button,.play-pause-button,.ytp-play-button') && !media()?.paused) {
+      pauseTap = performance.now();
       started = -Infinity;
       cancel();
     }
@@ -109,6 +113,14 @@
       else if (type === 'error') pause(false);
       else if (type === 'pause') {
         if (manual || !wanted || !m.paused) return;
+        if (performance.now() - pauseTap < 1200) { pause(true); return; }
+        if (Date.now() < backgroundUntil && recoveries > 0 && !m.error) {
+          recoveries--;
+          changing();
+          clearTimeout(retry);
+          retry = setTimeout(resume, 300);
+          return;
+        }
         if (user() && (!transition || e.target === document.activeElement)) { pause(true); return; }
         if (transition || (performance.now() - started < 1700 && !user()) || !m.readyState || (id() && previousId && id() !== previousId)) {
           changing();
@@ -128,7 +140,21 @@
       }
     }, true);
   }
-  document.addEventListener('visibilitychange', e => {
+  // Only recover pauses near an Android lifecycle change, never poll to force playback.
+  window.__tubeBackground = hidden => {
+    if (!hidden) { backgroundUntil = 0; return; }
+    if (!wanted || manual) return;
+    backgroundUntil = Date.now() + 9000;
+    recoveries = 2;
+    const m = media();
+    if (m?.paused && !m.ended && !m.error && performance.now() - pauseTap > 1200) {
+      changing();
+      clearTimeout(retry);
+      retry = setTimeout(resume, 300);
+    }
+  };
+  window.addEventListener('visibilitychange', e => {
+    if (document.hidden) window.__tubeBackground(true);
     if (wanted && !manual && document.hidden) e.stopImmediatePropagation();
   }, true);
   window.__tubeControl = command => {
@@ -138,6 +164,7 @@
       m?.pause();
     } else if (command === 'play') {
       manual = false;
+      pauseTap = -Infinity;
       m?.play().catch(() => {});
     } else if (command === 'next' || command === 'previous') {
       cancel();

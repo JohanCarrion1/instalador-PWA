@@ -11,6 +11,18 @@ const a = document.querySelector('audio');
 a.src = URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));
 a.play();
 if (location.hostname === 'music.youtube.com') {
+  // Emulate a site that pauses after Home, and once more when the screen turns off.
+  let interruptions = 0, last = -Infinity;
+  const lifecycle = window.__tubeBackground;
+  window.__tubeBackground = hidden => {
+    lifecycle(hidden);
+    if (hidden && performance.now() - last > 3000 && interruptions < 2) {
+      last = performance.now();
+      setTimeout(() => {
+        if (!a.paused) { interruptions++; a.pause(); }
+      }, 450);
+    }
+  };
   const player = document.createElement('div');
   player.id = 'movie_player';
   document.body.append(player);
@@ -20,9 +32,10 @@ if (location.hostname === 'music.youtube.com') {
     track++;
     a.src = URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));
     a.load();
+    if (track === 2) a.addEventListener('playing', () => setTimeout(() => a.pause(), 150), {once:true});
   };
   window.runQueueProbe = () => {
-    if (window.startedProbe) return;
+    if (window.startedProbe || interruptions !== 2) return;
     window.startedProbe = true;
     a.currentTime = a.duration - .5;
     setTimeout(() => {
