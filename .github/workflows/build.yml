@@ -158,7 +158,7 @@ jobs:
       - name: Firmar y verificar la actualización de Arion
         id: arion_signature
         if: >-
-          github.ref == 'refs/heads/instalador-android' &&
+          github.ref == 'refs/heads/main' &&
           (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.sign_update))
         env:
           ARION_KEYSTORE_BASE64: ${{ secrets.ARION_STABLE_KEYSTORE_BASE64 }}
