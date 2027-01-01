@@ -1,0 +1,53 @@
+name: APK Tube Web
+on:
+  push:
+    branches: [main]
+    paths: ["android-projects/yt-pwa/**", ".github/workflows/yt-pwa.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    defaults:
+      run:
+        working-directory: android-projects/yt-pwa
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: android-projects/yt-pwa
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Compilar
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34"
+          gradle :app:assembleRelease :app:assembleDebug "-PappVersion=$(($GITHUB_RUN_NUMBER + 1000))" --no-daemon
+      - name: Recuperar la clave de firma
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/signing
+          key: tubeweb-signing-key-v1
+      - name: Firmar
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          KS="$RUNNER_TEMP/signing/tubeweb.jks"
+          if [[ ! -f "$KS" ]]; then
+            mkdir -p "$(dirname "$KS")"
+            keytool -genkeypair -keystore "$KS" -storepass tubeweb-key -keypass tubeweb-key -alias tubeweb \
+              -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Tube Web, O=Johan Carrion"
+          fi
+          "$BT/apksigner" sign --ks "$KS" --ks-pass pass:tubeweb-key --key-pass pass:tubeweb-key \
+            --ks-key-alias tubeweb --out Tube-Web.apk app/build/outputs/apk/video/release/app-video-release-unsigned.apk
+          "$BT/apksigner" verify --min-sdk-version 26 Tube-Web.apk
+          "$BT/apksigner" sign --ks "$KS" --ks-pass pass:tubeweb-key --key-pass pass:tubeweb-key \
+            --ks-key-alias tubeweb --out YouTube-Music.apk app/build/outputs/apk/music/release/app-music-release-unsigned.apk
+          "$BT/apksigner" verify --min-sdk-version 26 YouTube-Music.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yt-pwa
+          path: android-projects/yt-pwa/*.apk
+          if-no-files-found: error

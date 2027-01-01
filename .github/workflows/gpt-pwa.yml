@@ -1,0 +1,53 @@
+name: APK GPT Web
+on:
+  push:
+    branches: [main]
+    paths: ["android-projects/gpt-pwa/**", ".github/workflows/gpt-pwa.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    defaults:
+      run:
+        working-directory: android-projects/gpt-pwa
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: android-projects/gpt-pwa
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Compilar
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34"
+          gradle :app:assembleRelease "-PappVersion=$(($GITHUB_RUN_NUMBER + 1000))" --no-daemon
+      - name: Recuperar la clave de firma
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/signing
+          key: gptweb-signing-key-v1
+      - name: Firmar
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          KS="$RUNNER_TEMP/signing/gptweb.jks"
+          if [[ ! -f "$KS" ]]; then
+            mkdir -p "$(dirname "$KS")"
+            keytool -genkeypair -keystore "$KS" -storepass gptweb-key -keypass gptweb-key -alias gptweb \
+              -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=GPT Web, O=Johan Carrion"
+          fi
+          "$BT/apksigner" sign --ks "$KS" --ks-pass pass:gptweb-key --key-pass pass:gptweb-key \
+            --ks-key-alias gptweb --out GPT-Web.apk app/build/outputs/apk/gpt/release/app-gpt-release-unsigned.apk
+          "$BT/apksigner" verify --min-sdk-version 26 GPT-Web.apk
+          "$BT/apksigner" sign --ks "$KS" --ks-pass pass:gptweb-key --key-pass pass:gptweb-key \
+            --ks-key-alias gptweb --out Dola.apk app/build/outputs/apk/dola/release/app-dola-release-unsigned.apk
+          "$BT/apksigner" verify --min-sdk-version 26 Dola.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gpt-pwa
+          path: android-projects/gpt-pwa/*.apk
+          if-no-files-found: error

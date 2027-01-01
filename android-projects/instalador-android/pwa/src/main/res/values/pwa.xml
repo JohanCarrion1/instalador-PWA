@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Valores de la plantilla. El nombre real y la URL los parcha el navegador al generar cada app
+     (nombre en el manifest, URL en assets/pwa.json, ícono en el PNG de 432x432). -->
+<resources>
+    <string name="app_name">PWA</string>
+    <color name="pwa_icon_bg">#202124</color>
+</resources>

@@ -1,0 +1,59 @@
+<!doctype html><title>Prueba de audio</title><audio></audio><script>
+const samples = 8000 * 90;
+const bytes = new Uint8Array(44 + samples);
+const header = new DataView(bytes.buffer);
+function tag(offset, s) { for(let i=0;i<s.length;i++) bytes[offset+i]=s.charCodeAt(i); }
+tag(0,'RIFF'); tag(8,'WAVEfmt '); tag(36,'data');
+for (const [offset,n] of [[4,samples+36],[16,16],[24,8000],[28,8000],[40,samples]]) header.setUint32(offset,n,true);
+for (const [offset,n] of [[20,1],[22,1],[32,1],[34,8]]) header.setUint16(offset,n,true);
+for(let i=44;i<bytes.length;i++) bytes[i]=128+3*Math.sin(i*.2);
+const a = document.querySelector('audio');
+a.src = URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));
+a.play();
+if (location.hostname === 'music.youtube.com') {
+  // Emulate a site that pauses after Home, and once more when the screen turns off.
+  let interruptions = 0, last = -Infinity;
+  const lifecycle = window.__tubeBackground;
+  window.__tubeBackground = hidden => {
+    lifecycle(hidden);
+    if (hidden && performance.now() - last > 3000 && interruptions < 2) {
+      last = performance.now();
+      setTimeout(() => {
+        if (!a.paused) { interruptions++; a.pause(); }
+      }, 450);
+    }
+  };
+  const player = document.createElement('div');
+  player.id = 'movie_player';
+  document.body.append(player);
+  let track = 1;
+  player.getVideoData = () => ({video_id:String(track)});
+  player.nextVideo = () => {
+    track++;
+    a.src = URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));
+    a.load();
+    if (track === 2) a.addEventListener('playing', () => setTimeout(() => a.pause(), 150), {once:true});
+  };
+  window.runQueueProbe = () => {
+    if (window.startedProbe || interruptions !== 2) return;
+    window.startedProbe = true;
+    a.currentTime = a.duration - .5;
+    setTimeout(() => {
+      if (track !== 2 || a.paused || a.currentTime < .25) return;
+      window.__tubeControl('pause');
+      const pos = a.currentTime;
+      setTimeout(() => {
+        if (!a.paused || Math.abs(a.currentTime-pos) > .1 || track !== 2) return;
+        window.__tubeControl('play');
+        setTimeout(() => {
+          if (a.paused) return;
+          window.__tubeControl('next');
+          setTimeout(() => {
+            if (track === 3 && !a.paused && a.currentTime > .25) document.title = 'QUEUE_OK';
+          }, 3500);
+        }, 1600);
+      }, 3000);
+    }, 5500);
+  };
+}
+</script>

@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Chat GPT</string>
+    <color name="bg">#212121</color>
+    <color name="icon_bg">#FFFFFF</color>
+    <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">@color/bg</item>
+    </style>
+</resources>

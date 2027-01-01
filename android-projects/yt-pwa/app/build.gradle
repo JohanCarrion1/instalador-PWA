@@ -1,0 +1,27 @@
+plugins { id "com.android.application" }
+android {
+    namespace "com.johancarrion.tubeweb"
+    compileSdk 34
+    defaultConfig {
+        applicationId "com.johancarrion.tubeweb"
+        minSdk 26
+        targetSdk 34
+        versionCode((project.findProperty("appVersion") ?: "1") as int)
+        versionName "1.0"
+    }
+    buildFeatures { buildConfig true }
+    flavorDimensions "site"
+    productFlavors {
+        video {
+            dimension "site"
+            buildConfigField "String", "HOME", '"https://m.youtube.com/"'
+        }
+        music {
+            dimension "site"
+            applicationId "com.johancarrion.tubemusic"
+            buildConfigField "String", "HOME", '"https://music.youtube.com/"'
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation "androidx.webkit:webkit:1.11.0" }

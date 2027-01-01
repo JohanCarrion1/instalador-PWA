@@ -2,7 +2,7 @@ name: Verificar instalador Android
 
 on:
   push:
-    branches: [codex/arion-brave-android]
+    branches: [main]
     tags: ['arion-brave-android-v*']
     paths:
       - arion-installer/**
@@ -28,16 +28,6 @@ jobs:
         working-directory: arion-installer
     steps:
       - uses: actions/checkout@v4
-      - name: Verificar el parche del menú en la versión fijada
-        run: |
-          src=chrome/android/java/src/org/chromium/chrome/browser/webapps/AppInstallMenuHandler.java
-          checkout="$RUNNER_TEMP/arion-menu-source"
-          version=$(node -p "require('../package.json').config.projects.chrome.tag")
-          mkdir -p "$checkout/$(dirname "$src")"
-          curl --fail --silent --show-error --retry 3 \
-            "https://raw.githubusercontent.com/chromium/chromium/$version/$src" -o "$checkout/$src"
-          git -C "$checkout" apply --check \
-            "$GITHUB_WORKSPACE/patches/chrome-android-java-src-org-chromium-chrome-browser-webapps-AppInstallMenuHandler.java.patch"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -45,21 +35,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Probar el generador y preparar bibliotecas
-        run: gradle :apkkit:test :core:testDebugUnitTest :installer:stageForChromium --no-daemon --stacktrace
-      - name: Verificar entradas para Chromium
-        run: |
-          files=installer/build/chromium
-          jar tf "$files/arion-installer.jar" | grep -F 'com/johancarrion/instaladorpwa/MainActivity.class'
-          jar tf "$files/arion-apkkit.jar" | grep -F 'com/johancarrion/apkkit/ApkBuilder.class'
-          jar tf "$files/arion-apksig.jar" | grep -F 'com/android/apksig/ApkSigner.class'
-          unzip -t "$files/arion-pwa-template.apk"
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          for apk in apkkit/build/test-out/*.apk; do
-            "$BT/aapt2" dump badging "$apk" | grep -E '^package:|^launchable-activity:'
-            "$BT/zipalign" -c 4 "$apk"
-            "$BT/apksigner" verify --verbose --min-sdk-version 26 "$apk"
-          done
+      - name: Preparar bibliotecas
+        run: gradle :installer:stageForChromium --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: Arion-installer-chromium

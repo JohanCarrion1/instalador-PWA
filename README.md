@@ -1,3 +1,9 @@
+# Proyectos Android
+
+[Instalador, Arion, MiMo, Qwen y ChatGPT](android-projects/instalador-android/) · [GPT Web y Dola](android-projects/gpt-pwa/) · [Tube Web y Music](android-projects/yt-pwa/)
+
+Las compilaciones se ejecutan desde main. Los APK se descargan desde Actions. Las propuestas de dependencias de Brave se conservan como [parches](android-projects/actualizaciones/) para revisar su compatibilidad antes de aplicarlas.
+
 ![Brave Browser](./docs/images/brave.svg)
 
 # Brave Core

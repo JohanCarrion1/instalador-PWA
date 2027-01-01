@@ -1,0 +1,13 @@
+{
+  "manifest_version": 2,
+  "name": "Arion Page Tools",
+  "version": "1.0",
+  "browser_specific_settings": { "gecko": { "id": "page-tools@arion.local" } },
+  "permissions": ["nativeMessaging", "nativeMessagingFromContent", "geckoViewAddons"],
+  "content_scripts": [{
+    "matches": ["http://*/*", "https://*/*"],
+    "js": ["page.js"],
+    "run_at": "document_end",
+    "all_frames": false
+  }]
+}

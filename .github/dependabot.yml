@@ -7,10 +7,4 @@ updates:
     labels:
       - "CI/skip"
       - "dependencies"
-  - package-ecosystem: "cargo"
-    schedule:
-      interval: "yearly"
-    directory: "/tools/crates"
-    labels:
-      - "CI/skip"
-      - "dependencies"
+  # Cargo se actualiza con tools/crates/update.py, que también actualiza vendor/.

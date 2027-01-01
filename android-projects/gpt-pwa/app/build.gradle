@@ -1,0 +1,27 @@
+plugins { id "com.android.application" }
+android {
+    namespace "com.johancarrion.gptweb"
+    compileSdk 34
+    defaultConfig {
+        applicationId "com.johancarrion.gptweb"
+        minSdk 26
+        targetSdk 34
+        versionCode((project.findProperty("appVersion") ?: "1") as int)
+        versionName "1.0"
+    }
+    buildFeatures { buildConfig true }
+    flavorDimensions "site"
+    productFlavors {
+        gpt {
+            dimension "site"
+            buildConfigField "String", "HOME", '"https://chatgpt.com/"'
+        }
+        dola {
+            dimension "site"
+            applicationId "com.johancarrion.dola"
+            buildConfigField "String", "HOME", '"https://www.dola.com/chat/"'
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation "androidx.webkit:webkit:1.11.0" }

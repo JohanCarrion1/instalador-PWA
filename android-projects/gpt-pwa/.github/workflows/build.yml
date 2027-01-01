@@ -1,0 +1,74 @@
+name: APK GPT Web
+on:
+  push:
+    branches: [gpt-pwa]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Probar panel y scroll con una conversación simulada
+        run: |
+          sed "s/location.hostname/'www.dola.com'/g" app/src/main/assets/layout.js > "$RUNNER_TEMP/layout.js"
+          cp tests/layout.html "$RUNNER_TEMP/layout.html"
+          google-chrome --headless --disable-gpu --window-size=630,1290 --dump-dom "file://$RUNNER_TEMP/layout.html" > "$RUNNER_TEMP/result.html"
+          grep -q 'data-test="passed"' "$RUNNER_TEMP/result.html"
+      - name: Compilar
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34"
+          gradle :app:assembleRelease "-PappVersion=$GITHUB_RUN_NUMBER" --no-daemon
+      - name: Recuperar la clave de firma
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/signing
+          key: gptweb-signing-key-v1
+      - name: Firmar
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          KS="$RUNNER_TEMP/signing/gptweb.jks"
+          if [[ ! -f "$KS" ]]; then
+            mkdir -p "$(dirname "$KS")"
+            keytool -genkeypair -keystore "$KS" -storepass gptweb-key -keypass gptweb-key -alias gptweb \
+              -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=GPT Web, O=Johan Carrion"
+          fi
+          "$BT/apksigner" sign --ks "$KS" --ks-pass pass:gptweb-key --key-pass pass:gptweb-key \
+            --ks-key-alias gptweb --out GPT-Web.apk app/build/outputs/apk/gpt/release/app-gpt-release-unsigned.apk
+          "$BT/apksigner" verify --min-sdk-version 26 GPT-Web.apk
+          "$BT/apksigner" sign --ks "$KS" --ks-pass pass:gptweb-key --key-pass pass:gptweb-key \
+            --ks-key-alias gptweb --out Dola.apk app/build/outputs/apk/dola/release/app-dola-release-unsigned.apk
+          "$BT/apksigner" verify --min-sdk-version 26 Dola.apk
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Probar que instala y abre
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          script: |
+            adb install GPT-Web.apk
+            adb shell am start -W -n com.johancarrion.gptweb/.MainActivity | grep -F "Status: ok"
+            sleep 15
+            adb shell pidof com.johancarrion.gptweb
+            adb install Dola.apk
+            adb shell am start -W -n com.johancarrion.dola/com.johancarrion.gptweb.MainActivity | grep -F "Status: ok"
+            sleep 8
+            adb shell pidof com.johancarrion.dola
+      - name: Publicar para descargar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view gpt-web-latest >/dev/null 2>&1 || gh release create gpt-web-latest \
+            --title "GPT Web (última versión)" --notes "APK firmado. Se reemplaza en cada compilación." --target "$GITHUB_SHA"
+          gh release upload gpt-web-latest GPT-Web.apk Dola.apk --clobber
